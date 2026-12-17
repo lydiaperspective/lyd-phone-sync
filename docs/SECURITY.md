@@ -1,6 +1,6 @@
 # Security and deployment checklist
 
-- The Compose stack binds the API to localhost only. Keep it reachable only through Tailscale or a trusted private reverse proxy.
+- The Compose stack publishes API port 8080 on all host interfaces. Restrict it with the host firewall to trusted LAN clients; do not port-forward it publicly. Use HTTPS through Tailscale Serve or a trusted reverse proxy for remote access.
 - Enable HTTPS for remote access. Tailscale Serve can provide HTTPS to tailnet clients; alternatively configure TLS at a reverse proxy on the host.
 - Generate distinct URL-safe secrets for `POSTGRES_PASSWORD` and `ENROLLMENT_TOKEN` (for example, `openssl rand -hex 32`) and keep them in the untracked `.env` file.
 - Never commit `.env`, device tokens, private keys, recovery codes, or plaintext exports.
