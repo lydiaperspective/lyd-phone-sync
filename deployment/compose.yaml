@@ -30,7 +30,7 @@ services:
       BACKUP_ROOT: /data/backups
       MAX_BACKUP_BYTES: ${MAX_BACKUP_BYTES:-52428800}
     ports:
-      - "127.0.0.1:8080:8080"
+      - "${API_BIND_ADDRESS:-0.0.0.0}:8080:8080"
     volumes:
       - backup_data:/data/backups
     read_only: true
