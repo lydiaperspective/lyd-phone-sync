@@ -132,3 +132,12 @@ def test_web_dashboard_cannot_read_another_accounts_profiles(client):
         headers=headers(other_token),
     )
     assert denied.status_code == 404
+
+
+def test_account_logout_revokes_dashboard_session(client):
+    credentials = {"email": "logout@example.test", "password": "correct-horse-battery-staple"}
+    client.post("/api/v1/account/register", json=credentials)
+    token = client.post("/api/v1/account/login", json=credentials).json()["account_token"]
+    logged_out = client.post("/api/v1/account/logout", headers=headers(token))
+    assert logged_out.status_code == 204
+    assert client.get("/api/v1/account/profiles", headers=headers(token)).status_code == 401
