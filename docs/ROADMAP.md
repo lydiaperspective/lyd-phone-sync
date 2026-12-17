@@ -11,10 +11,12 @@
 - [x] Implement client-side AES-GCM encryption and recovery-kit generation for contacts backup
 - Implement profile list/create and backup upload/download client
 - [x] Contacts: encrypted snapshot upload, manual sync, and WorkManager background scheduling
-- [ ] Contacts: download, decrypt, preview, restore, and duplicate handling
+- [x] Contacts: encrypted local file export and user-confirmed restore on the same installation
+- [ ] Contacts: server download/restore, recovery-kit import on a fresh installation, and duplicate handling
 - Launcher-visible installed-app inventory using limited package visibility
 - [x] WorkManager scheduling with network and charging constraints
 - [ ] User-visible background sync history and result reporting
+- [x] Follow Android system light/dark theme
 
 ## Milestone 2 — web dashboard
 - [ ] Separate human/admin authentication (not reuse device tokens)
