@@ -6,6 +6,9 @@
 - Never commit `.env`, device tokens, private keys, recovery codes, or plaintext exports.
 - Enrollment uses a shared bootstrap secret. Rotate it after initial device enrollment.
 - Device bearer tokens are stored as SHA-256 hashes server-side and must be protected on the phone.
+- The `/dashboard` web UI authenticates with the registered account login endpoint and account bearer token; it never uses device tokens. Account profile and backup routes enforce ownership by joining through account-owned devices.
+- Dashboard metadata and encrypted downloads are account-scoped. Contacts can be decrypted in-browser with Web Crypto using the recovery bundle and recovery code; those values are not included in API requests. The browser holds the recovered key only in page memory and should be treated as sensitive while decrypted contacts are visible.
+- Use HTTPS before signing in or entering recovery material. HTTP on the LAN exposes credentials, bearer tokens, and downloaded ciphertext to network observers. Do not use the dashboard on shared or untrusted devices.
 - Backup payload encryption uses AES-256-GCM on the Android client. The server receives only opaque ciphertext; category and version are authenticated as additional data.
 - The data-encryption key can be wrapped into an offline recovery bundle using PBKDF2-HMAC-SHA256 and AES-256-GCM. The recovery code and bundle must be saved separately. Neither should be uploaded to the server or committed to source control.
 - Contacts backup now collects names and phone numbers locally, encrypts the JSON snapshot with AES-256-GCM, and uploads only ciphertext. The data key is stored encrypted in app-private preferences protected by Android Keystore.
