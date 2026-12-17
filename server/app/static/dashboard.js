@@ -119,8 +119,8 @@ async function loadProfiles() {
         download.type = "button";
         download.addEventListener("click", () => downloadBackup(profile, backup));
         actions.append(download);
-        if (backup.category === "contacts") {
-          const decrypt = element("button", "", "Decrypt contacts");
+        if (backup.category === "contacts" || backup.category === "app-inventory") {
+          const decrypt = element("button", "", backup.category === "contacts" ? "View contacts" : "View installed apps");
           decrypt.type = "button";
           decrypt.addEventListener("click", () => decryptBackup(profile, backup));
           actions.append(decrypt);
@@ -184,8 +184,10 @@ async function decryptBackup(profile, backup) {
     const bytes = await getBackup(profile, backup);
     if (bytes.length < 32 || String.fromCharCode(...bytes.slice(0, 4)) !== "LYD1") throw new Error("Unknown or truncated encrypted backup format");
     const nonce = bytes.slice(4, 16), ciphertext = bytes.slice(16);
+    const category = backup.category;
+    if (category !== "contacts" && category !== "app-inventory") throw new Error("This dashboard cannot display that backup category yet.");
     const decryptWithVersion = (version) => crypto.subtle.decrypt(
-      { name: "AES-GCM", iv: nonce, additionalData: new TextEncoder().encode("lyd-phone-sync|payload|v1|contacts|"+version), tagLength: 128 },
+      { name: "AES-GCM", iv: nonce, additionalData: new TextEncoder().encode("lyd-phone-sync|payload|v1|"+category+"|"+version), tagLength: 128 },
       recoveredKey, ciphertext
     );
     let plaintext;
@@ -194,18 +196,39 @@ async function decryptBackup(profile, backup) {
     } catch (error) {
       // Older app builds authenticated every contacts payload as version 1.
       // Retain read compatibility while new builds bind AAD to the stored version.
-      if (backup.version === 1 || error.name !== "OperationError") throw error;
+      if (category !== "contacts" || backup.version === 1 || error.name !== "OperationError") throw error;
       plaintext = await decryptWithVersion(1);
     }
     const data = JSON.parse(new TextDecoder().decode(plaintext));
-    if (data.format !== 1 || !Array.isArray(data.contacts)) throw new Error("Unsupported contacts backup data");
-    currentContacts = data.contacts;
-    renderContacts(profile, backup, currentContacts);
+    if (data.format !== 1) throw new Error("Unsupported backup data format");
+    if (category === "contacts") {
+      if (!Array.isArray(data.contacts)) throw new Error("Unsupported contacts backup data");
+      currentContacts = data.contacts;
+      renderContacts(profile, backup, currentContacts);
+    } else {
+      if (!Array.isArray(data.apps)) throw new Error("Unsupported installed-app backup data");
+      renderApps(profile, backup, data.apps);
+    }
     $("recovery-code").value = "";
   } catch (error) {
     recoveredKey = null;
     setError("dashboard-error", error.name === "OperationError" ? "Decryption failed. Check that the recovery bundle, recovery code and backup version belong together." : (error.message || "Unable to decrypt backup"));
   }
+}
+function renderApps(profile, backup, apps) {
+  $("decrypted-title").textContent = profile.name + " · Installed apps (" + apps.length + ")";
+  const list = $("contacts-list"); list.replaceChildren();
+  if (!apps.length) list.append(element("p", "muted", "No launcher-visible apps in this backup."));
+  for (const app of apps) {
+    const item = element("article", "contact");
+    item.append(element("strong", "", app.display_name || "Unnamed app"));
+    item.append(element("p", "fine", "Package ID: " + (app.package_id || "Unknown")));
+    item.append(element("p", "fine", "Installed from: " + (app.install_source_name || app.install_source_package || "Unknown")));
+    if (app.install_source_package) item.append(element("p", "fine", "Installer package: " + app.install_source_package));
+    list.append(item);
+  }
+  show("decrypted-panel", true);
+  $("decrypted-panel").scrollIntoView({ behavior: "smooth", block: "start" });
 }
 function renderContacts(profile, backup, contacts) {
   $("decrypted-title").textContent = profile.name + " · Contacts (" + contacts.length + ")";

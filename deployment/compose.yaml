@@ -29,6 +29,7 @@ services:
       ENROLLMENT_TOKEN: ${ENROLLMENT_TOKEN:?Set ENROLLMENT_TOKEN in .env}
       BACKUP_ROOT: /data/backups
       MAX_BACKUP_BYTES: ${MAX_BACKUP_BYTES:-52428800}
+      BACKUP_VERSIONS_TO_KEEP: ${BACKUP_VERSIONS_TO_KEEP:-5}
     ports:
       - "8080:8080"
     volumes:

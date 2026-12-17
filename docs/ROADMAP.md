@@ -13,7 +13,7 @@
 - [x] Contacts: encrypted snapshot upload, manual sync, and WorkManager background scheduling
 - [x] Contacts: encrypted local file export and user-confirmed restore on the same installation
 - [ ] Contacts: server download/restore, recovery-kit import on a fresh installation, and duplicate handling
-- Launcher-visible installed-app inventory using limited package visibility
+- [x] Launcher-visible installed-app inventory (display name, package ID and installer source) using limited package visibility
 - [x] WorkManager scheduling with network and charging constraints
 - [x] User-visible sync progress and result feedback
 - [x] Follow Android system light/dark theme
@@ -22,7 +22,8 @@
 - [x] Account login using registered credentials and account-scoped authorization (separate from device tokens)
 - [x] Device/profile overview, storage usage and backup history
 - [x] Browser-side Contacts decryption using the offline recovery kit; keys are not sent to the server
-- [ ] Backup retention and deletion controls
+- [x] Configurable server retention per profile/category via `BACKUP_VERSIONS_TO_KEEP`
+- [x] Confirmed profile deletion from Android, including server backup cleanup
 
 ## Milestone 3 — extended data
 - App reinstall assistant using package identifiers and trusted store links

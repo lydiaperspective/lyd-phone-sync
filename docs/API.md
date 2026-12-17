@@ -13,11 +13,12 @@ Base path: `/api/v1`. Health and account registration/login are public. Device-s
 - `GET /api/v1/account/profiles/{profile_id}/backups` — list backup metadata for an account-owned profile.
 - `GET /api/v1/account/profiles/{profile_id}/backups/{category}/{version}` — download one exact encrypted backup version for an account-owned profile.
 - `POST /api/v1/profiles` — create a profile with `{ "name": "Pixel 10" }`.
+- `DELETE /api/v1/profiles/{profile_id}` — delete a profile owned by the authenticated device and permanently remove its stored backup objects.
 - `GET /api/v1/profiles/{profile_id}/backups` — list backup metadata.
 - `PUT /api/v1/profiles/{profile_id}/backups/{category}` — upload raw encrypted bytes. Supply `X-Backup-Version` (positive integer).
 - `GET /api/v1/profiles/{profile_id}/backups/{category}` — download the latest encrypted payload for a category.
 
-The upload body is raw ciphertext, not JSON or multipart. The server calculates SHA-256 over ciphertext and does not decrypt or parse it. Backup versions are unique per profile/category.
+The upload body is raw ciphertext, not JSON or multipart. The server calculates SHA-256 over ciphertext and does not decrypt or parse it. Backup versions are unique per profile/category. The server retains the newest `BACKUP_VERSIONS_TO_KEEP` versions for each profile/category (default `5`) and deletes older versions after a successful upload.
 
 ## Device revocation
 

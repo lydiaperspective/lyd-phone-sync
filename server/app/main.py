@@ -1,5 +1,6 @@
 import hashlib
 import uuid
+import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
@@ -175,6 +176,18 @@ def create_profile(payload: ProfileCreate, device: Device = Depends(require_devi
     db.refresh(profile)
     return profile
 
+@app.delete("/api/v1/profiles/{profile_id}", status_code=204)
+def delete_profile(profile_id: str, device: Device = Depends(require_device), db: Session = Depends(get_db)):
+    profile = owned_profile(profile_id, device, db)
+    backup_paths = [Path(item.object_path) for item in db.query(Backup).filter(Backup.profile_id == profile.id).all()]
+    profile_dir = Path(settings.backup_root) / profile.id
+    db.delete(profile)
+    db.commit()
+    for path in backup_paths:
+        path.unlink(missing_ok=True)
+    shutil.rmtree(profile_dir, ignore_errors=True)
+    return Response(status_code=204)
+
 def owned_profile(profile_id: str, device: Device, db: Session) -> Profile:
     profile = db.query(Profile).filter(Profile.id == profile_id, Profile.device_id == device.id).first()
     if profile is None:
@@ -224,6 +237,18 @@ async def upload_backup(profile_id: str, category: str, request: Request,
         db.rollback()
         object_path.unlink(missing_ok=True)
         raise HTTPException(status_code=409, detail="That backup version already exists")
+    retention = settings.backup_versions_to_keep
+    older = db.query(Backup).filter(
+        Backup.profile_id == profile.id,
+        Backup.category == category,
+    ).order_by(Backup.version.desc()).offset(retention).all()
+    removed_paths = [Path(item.object_path) for item in older]
+    for item in older:
+        db.delete(item)
+    if older:
+        db.commit()
+        for old_path in removed_paths:
+            old_path.unlink(missing_ok=True)
     return record
 
 @app.get("/api/v1/profiles/{profile_id}/backups/{category}")
