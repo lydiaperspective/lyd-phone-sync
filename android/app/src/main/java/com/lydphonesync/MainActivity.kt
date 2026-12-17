@@ -27,6 +27,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.OutlinedButton
@@ -195,6 +196,8 @@ private fun LydPhoneSyncApp() {
     val password = remember { mutableStateOf("") }
     val profileName = remember { mutableStateOf("Personal") }
     val status = remember { mutableStateOf("Not connected") }
+    val syncStatus = remember { mutableStateOf("Not synced yet") }
+    val syncRunning = remember { mutableStateOf(false) }
     val busy = remember { mutableStateOf(false) }
     val connected = remember { mutableStateOf(false) }
     val signedIn = remember { mutableStateOf(false) }
@@ -224,7 +227,8 @@ private fun LydPhoneSyncApp() {
     DisposableEffect(workManager, context) {
         val syncObserver = Observer<List<WorkInfo>> { infos ->
             val info = infos.firstOrNull() ?: return@Observer
-            status.value = when (info.state) {
+            syncRunning.value = info.state == WorkInfo.State.RUNNING
+            syncStatus.value = when (info.state) {
                 WorkInfo.State.BLOCKED -> "Sync is waiting for another task to finish."
                 WorkInfo.State.ENQUEUED -> if (info.tags.contains("lyd-periodic-sync")) {
                     "Automatic contacts sync is scheduled and waiting for its conditions."
@@ -298,6 +302,7 @@ private fun LydPhoneSyncApp() {
             contactsSyncEnabled.value && recoveryConfirmed.value && contactsGranted.value) {
             val work = PeriodicWorkRequestBuilder<ContactsSyncWorker>(autoIntervalHours.value, TimeUnit.HOURS)
                 .setConstraints(syncConstraints())
+                .addTag("lyd-periodic-sync")
                 .build()
             workManager.enqueueUniquePeriodicWork(
                 "lyd-contacts-periodic-sync", ExistingPeriodicWorkPolicy.UPDATE, work
@@ -690,6 +695,8 @@ private fun LydPhoneSyncApp() {
                             Button(enabled = !busy.value && contactsSyncEnabled.value, onClick = {
                                 try { queueManualSync() } catch (e: Exception) { status.value = e.message ?: "Unable to queue sync" }
                             }) { Text("Sync now") }
+                            if (syncRunning.value) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            Text("Sync: " + syncStatus.value, style = MaterialTheme.typography.bodyMedium)
                             Text("The first backup requires a recovery kit. Keep the recovery code and bundle separately; neither is sent to the server.", style = MaterialTheme.typography.bodySmall)
                         }
                     }
