@@ -16,7 +16,9 @@ class BackupCryptoTest {
 
     @Test fun payloadCannotBeOpenedUnderDifferentCategoryOrVersion() {
         val key = BackupCrypto.generateDataKey()
-        val encrypted = BackupCrypto.encrypt(byteArrayOf(1, 2, 3), key, "contacts", 2)
+        val original = byteArrayOf(1, 2, 3)
+        val encrypted = BackupCrypto.encrypt(original, key, "contacts", 2)
+        assertArrayEquals(original, BackupCrypto.decrypt(encrypted, key, "contacts", 2))
         assertThrows(Exception::class.java) { BackupCrypto.decrypt(encrypted, key, "app-inventory", 2) }
         assertThrows(Exception::class.java) { BackupCrypto.decrypt(encrypted, key, "contacts", 3) }
     }

@@ -5,9 +5,13 @@ Base path: `/api/v1`. Health and account registration/login are public. Device-s
 - `GET /health` — health check.
 - `POST /api/v1/account/register` — create an account with `email` and a password of at least 12 characters. Returns an account token.
 - `POST /api/v1/account/login` — authenticate an account and issue a new account token (previous account session is invalidated).
+- `POST /api/v1/account/logout` — revoke the current account token.
 - `POST /api/v1/devices/enroll-account` — with the account bearer token, enroll this phone and receive a device token.
 - `POST /api/v1/devices/enroll` — legacy bootstrap-token enrollment.
 - `GET /api/v1/profiles` — list profiles belonging to the authenticated device.
+- `GET /api/v1/account/profiles` — list profiles belonging to all devices enrolled to the authenticated account.
+- `GET /api/v1/account/profiles/{profile_id}/backups` — list backup metadata for an account-owned profile.
+- `GET /api/v1/account/profiles/{profile_id}/backups/{category}/{version}` — download one exact encrypted backup version for an account-owned profile.
 - `POST /api/v1/profiles` — create a profile with `{ "name": "Pixel 10" }`.
 - `GET /api/v1/profiles/{profile_id}/backups` — list backup metadata.
 - `PUT /api/v1/profiles/{profile_id}/backups/{category}` — upload raw encrypted bytes. Supply `X-Backup-Version` (positive integer).

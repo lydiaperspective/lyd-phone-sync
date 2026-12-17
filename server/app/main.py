@@ -3,7 +3,8 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, Response
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from .db import get_db
@@ -12,6 +13,23 @@ from .schemas import AccountCredentials, AccountEnrollRequest, AccountResponse, 
 from .security import constant_time_equal, new_account_token, new_device_token, password_hash, require_account, require_device, token_hash, verify_password
 from .settings import settings
 app = FastAPI(title="Lyd Phone Sync API", version="0.2.0")
+app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    if request.url.path.startswith("/api/") or request.url.path == "/dashboard" or request.url.path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+@app.get("/dashboard", response_class=HTMLResponse)
+def dashboard():
+    return FileResponse(Path(__file__).parent / "static" / "index.html", media_type="text/html")
+
 
 @app.get("/health")
 def health():
@@ -46,6 +64,12 @@ def login_account(payload: AccountCredentials, db: Session = Depends(get_db)):
         raise HTTPException(status_code=401, detail="Email or password is incorrect")
     return issue_account_session(user, db)
 
+@app.post("/api/v1/account/logout", status_code=204)
+def logout_account(user: User = Depends(require_account), db: Session = Depends(get_db)):
+    user.account_token_hash = None
+    db.commit()
+    return Response(status_code=204)
+
 @app.post("/api/v1/devices/enroll-account", response_model=EnrollResponse)
 def enroll_account_device(payload: AccountEnrollRequest, user: User = Depends(require_account), db: Session = Depends(get_db)):
     name = payload.device_name.strip()
@@ -78,6 +102,63 @@ def revoke_current_device(device: Device = Depends(require_device), db: Session 
     device.revoked_at = datetime.now(timezone.utc)
     db.commit()
     return Response(status_code=204)
+
+@app.get("/api/v1/account/profiles")
+def list_account_profiles(user: User = Depends(require_account), db: Session = Depends(get_db)):
+    """List every profile on devices enrolled to this account, including revoked devices."""
+    rows = (
+        db.query(Profile, Device)
+        .join(Device, Profile.device_id == Device.id)
+        .filter(Device.user_id == user.id)
+        .order_by(Profile.created_at.desc())
+        .all()
+    )
+    return [
+        {
+            "id": profile.id,
+            "name": profile.name,
+            "created_at": profile.created_at,
+            "device_id": device.id,
+            "device_name": device.display_name,
+            "device_revoked": device.revoked_at is not None,
+        }
+        for profile, device in rows
+    ]
+
+def owned_account_profile(profile_id: str, user: User, db: Session) -> Profile:
+    row = (
+        db.query(Profile)
+        .join(Device, Profile.device_id == Device.id)
+        .filter(Profile.id == profile_id, Device.user_id == user.id)
+        .first()
+    )
+    if row is None:
+        raise HTTPException(status_code=404, detail="Profile not found")
+    return row
+
+@app.get("/api/v1/account/profiles/{profile_id}/backups", response_model=list[BackupResponse])
+def list_account_backups(profile_id: str, user: User = Depends(require_account), db: Session = Depends(get_db)):
+    profile = owned_account_profile(profile_id, user, db)
+    return db.query(Backup).filter(Backup.profile_id == profile.id).order_by(Backup.created_at.desc()).all()
+
+@app.get("/api/v1/account/profiles/{profile_id}/backups/{category}/{version}")
+def download_account_backup(profile_id: str, category: str, version: int,
+                            user: User = Depends(require_account), db: Session = Depends(get_db)):
+    profile = owned_account_profile(profile_id, user, db)
+    validate_category(category)
+    record = db.query(Backup).filter(
+        Backup.profile_id == profile.id,
+        Backup.category == category,
+        Backup.version == version,
+    ).first()
+    if record is None or not Path(record.object_path).is_file():
+        raise HTTPException(status_code=404, detail="Backup not found")
+    return FileResponse(
+        record.object_path,
+        media_type="application/octet-stream",
+        filename=f"{category}-{record.version}.blob",
+        headers={"X-Backup-Version": str(record.version), "X-Backup-SHA256": record.sha256},
+    )
 
 @app.get("/api/v1/profiles", response_model=list[ProfileResponse])
 def list_profiles(device: Device = Depends(require_device), db: Session = Depends(get_db)):

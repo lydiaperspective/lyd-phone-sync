@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Lyd Phone Sync · Dashboard</title>
+  <link rel="stylesheet" href="/static/dashboard.css">
+  <script src="/static/dashboard.js" defer></script>
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <div><p class="eyebrow">PRIVATE BACKUP SERVER</p><h1>Lyd Phone Sync</h1></div>
+      <button id="logout" class="quiet hidden" type="button">Log out</button>
+    </header>
+    <section id="login-panel" class="panel narrow">
+      <h2>Log in</h2>
+      <p>Use the account email and password you registered in the Android app.</p>
+      <form id="login-form">
+        <label>Email<input id="email" type="email" autocomplete="username" required maxlength="254"></label>
+        <label>Password<input id="password" type="password" autocomplete="current-password" required minlength="12" maxlength="256"></label>
+        <button type="submit">Log in</button>
+      </form>
+      <p id="login-error" class="error" role="alert"></p>
+      <p class="fine">Use HTTPS when accessing this dashboard outside a trusted private LAN.</p>
+    </section>
+    <section id="dashboard" class="hidden">
+      <div class="welcome"><div><h2>Your backups</h2><p id="account-email" class="muted"></p></div><button id="refresh" class="secondary" type="button">Refresh</button></div>
+      <div class="summary-grid">
+        <article class="summary"><span>Profiles</span><strong id="profile-count">0</strong></article>
+        <article class="summary"><span>Encrypted backups</span><strong id="backup-count">0</strong></article>
+        <article class="summary"><span>Stored data</span><strong id="storage-total">0 B</strong></article>
+      </div>
+      <section class="panel">
+        <h2>Decrypt a contacts backup on this device</h2>
+        <p>Choose the recovery bundle and recovery code you saved when creating the recovery kit. They are used only in this browser to decrypt downloaded ciphertext. They are never sent to the server.</p>
+        <div class="recovery-grid">
+          <label>Recovery bundle<textarea id="recovery-bundle" rows="3" spellcheck="false" autocomplete="off" placeholder="lyd-recovery-v1.…"></textarea></label>
+          <label>Recovery code<input id="recovery-code" type="password" autocomplete="off" spellcheck="false"></label>
+        </div>
+        <p class="fine">Only enter your recovery details on a device and browser you trust. The recovered key stays in memory for this page session.</p>
+      </section>
+      <div id="profiles" class="profile-list" aria-live="polite"></div>
+      <p id="dashboard-error" class="error" role="alert"></p>
+      <section id="decrypted-panel" class="panel hidden">
+        <div class="welcome"><h2 id="decrypted-title">Contacts</h2><button id="clear-decrypted" class="quiet" type="button">Clear decrypted data</button></div>
+        <p class="fine">Decrypted locally in this browser. Closing or refreshing this page clears the displayed data.</p>
+        <div id="contacts-list"></div>
+      </section>
+    </section>
+  </main>
+</body>
+</html>
