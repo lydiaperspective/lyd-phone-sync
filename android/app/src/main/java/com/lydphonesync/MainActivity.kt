@@ -442,7 +442,7 @@ private fun LydPhoneSyncApp() {
                 Text("Lyd Phone Sync", style = MaterialTheme.typography.headlineMedium)
                 Text("Connect this phone to your private backup server.")
 
-                if (!signedIn.value || settingsScreen.value) {
+                if (!contactsGranted.value || (signedIn.value && settingsScreen.value)) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     color = MaterialTheme.colorScheme.surfaceVariant,
