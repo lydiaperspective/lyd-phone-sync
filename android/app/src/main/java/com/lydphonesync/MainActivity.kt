@@ -35,7 +35,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.work.Constraints
-import androidx.work.Data
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
@@ -135,7 +134,6 @@ private fun LydPhoneSyncApp() {
     val recoveryDialog = remember { mutableStateOf<Pair<String, String>?>(null) }
     val recoveryConfirmed = remember { mutableStateOf(secureStore.get("recovery_confirmed") == "yes") }
     val contactsSyncEnabled = remember { mutableStateOf(secureStore.get("sync_contacts") == "yes") }
-    val appsSyncEnabled = remember { mutableStateOf(false) }
     val autoSyncEnabled = remember { mutableStateOf(secureStore.get("auto_sync") == "yes") }
     val wifiOnly = remember { mutableStateOf(secureStore.get("sync_wifi_only") == "yes") }
     val chargingOnly = remember { mutableStateOf(secureStore.get("sync_charging_only") == "yes") }
@@ -145,12 +143,6 @@ private fun LydPhoneSyncApp() {
     fun syncConstraints(): Constraints = Constraints.Builder()
         .setRequiredNetworkType(if (wifiOnly.value) NetworkType.UNMETERED else NetworkType.CONNECTED)
         .setRequiresCharging(chargingOnly.value)
-        .build()
-
-    fun syncInput(): Data = Data.Builder()
-        .putString("server_url", secureStore.get("server_url"))
-        .putString("device_token", secureStore.get("device_token"))
-        .putString("profile_id", selectedProfile.value)
         .build()
 
     fun queueManualSync() {
@@ -163,7 +155,6 @@ private fun LydPhoneSyncApp() {
         }
         val work = OneTimeWorkRequestBuilder<ContactsSyncWorker>()
             .setConstraints(syncConstraints())
-            .setInputData(syncInput())
             .build()
         workManager.enqueueUniqueWork("lyd-manual-contacts-sync", androidx.work.ExistingWorkPolicy.KEEP, work)
         status.value = "Contacts backup queued. It will upload encrypted data when network constraints are met."
@@ -176,7 +167,6 @@ private fun LydPhoneSyncApp() {
             contactsSyncEnabled.value && recoveryConfirmed.value && contactsGranted.value) {
             val work = PeriodicWorkRequestBuilder<ContactsSyncWorker>(autoIntervalHours.value, TimeUnit.HOURS)
                 .setConstraints(syncConstraints())
-                .setInputData(syncInput())
                 .build()
             workManager.enqueueUniquePeriodicWork(
                 "lyd-contacts-periodic-sync", ExistingPeriodicWorkPolicy.UPDATE, work
@@ -556,7 +546,6 @@ private fun LydPhoneSyncApp() {
                     if (selectedProfile.value != null) {
                         Text("Selected profile: " + (profiles.firstOrNull { it.id == selectedProfile.value }?.name ?: "Unknown"))
                     }
-                    Text("Your session token, email and server address are encrypted in app-private storage. Your password is not saved.", style = MaterialTheme.typography.bodySmall)
                     Text("Your session token, email and server address are encrypted in app-private storage. Your password is not saved.", style = MaterialTheme.typography.bodySmall)
                     Text("Sync settings", style = MaterialTheme.typography.titleMedium)
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
