@@ -15,9 +15,9 @@
 - WorkManager scheduling, network/battery constraints and sync status
 
 ## Milestone 2 — web dashboard
-- Separate human/admin authentication (not reuse device tokens)
-- Device/profile overview, storage usage and backup history
-- Backup retention and deletion controls
+- [ ] Separate human/admin authentication (not reuse device tokens)
+- [ ] Device/profile overview, storage usage and backup history
+- [ ] Backup retention and deletion controls
 
 ## Milestone 3 — extended data
 - App reinstall assistant using package identifiers and trusted store links
