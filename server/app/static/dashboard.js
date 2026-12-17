@@ -25,7 +25,7 @@ async function api(path, options = {}) {
     cache: "no-store"
   });
   if (response.status === 401) {
-    logout();
+    logout(false);
     throw new Error("Your session expired. Please log in again.");
   }
   if (!response.ok) {
@@ -58,7 +58,15 @@ async function login(event) {
     setError("login-error", error.message || "Unable to log in");
   } finally { button.disabled = false; }
 }
-function logout() {
+async function logout(revoke = true) {
+  const oldToken = token;
+  if (revoke && oldToken) {
+    try {
+      await fetch("/api/v1/account/logout", {
+        method: "POST", headers: { Authorization: "Bearer " + oldToken }, cache: "no-store"
+      });
+    } catch (_) {}
+  }
   token = null; email = ""; recoveredKey = null; currentContacts = [];
   sessionStorage.removeItem("lyd_dashboard_token");
   sessionStorage.removeItem("lyd_dashboard_email");
@@ -204,11 +212,11 @@ function renderContacts(profile, backup, contacts) {
   $("decrypted-panel").scrollIntoView({ behavior: "smooth", block: "start" });
 }
 $("login-form").addEventListener("submit", login);
-$("logout").addEventListener("click", logout);
+$("logout").addEventListener("click", () => { logout(true); });
 $("refresh").addEventListener("click", loadProfiles);
 $("clear-decrypted").addEventListener("click", () => {
   recoveredKey = null; currentContacts = [];
   $("contacts-list").replaceChildren(); show("decrypted-panel", false);
 });
 window.addEventListener("pagehide", () => { recoveredKey = null; currentContacts = []; });
-if (token) enterDashboard().catch(logout);
+if (token) enterDashboard().catch(() => logout(false));
