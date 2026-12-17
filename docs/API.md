@@ -1,9 +1,12 @@
 # API reference
 
-Base path: `/api/v1`. All endpoints except health and enrollment require `Authorization: Bearer <device-token>`.
+Base path: `/api/v1`. Health and account registration/login are public. Device-scoped endpoints require `Authorization: Bearer <device-token>`; account enrollment requires an account token.
 
 - `GET /health` — health check.
-- `POST /api/v1/devices/enroll` — bootstrap enrollment; accepts `enrollment_token`, `device_name`, `model`, and `android_version`. Returns a device ID and one-time device token.
+- `POST /api/v1/account/register` — create an account with `email` and a password of at least 12 characters. Returns an account token.
+- `POST /api/v1/account/login` — authenticate an account and issue a new account token (previous account session is invalidated).
+- `POST /api/v1/devices/enroll-account` — with the account bearer token, enroll this phone and receive a device token.
+- `POST /api/v1/devices/enroll` — legacy bootstrap-token enrollment.
 - `GET /api/v1/profiles` — list profiles belonging to the authenticated device.
 - `POST /api/v1/profiles` — create a profile with `{ "name": "Pixel 10" }`.
 - `GET /api/v1/profiles/{profile_id}/backups` — list backup metadata.
@@ -12,14 +15,10 @@ Base path: `/api/v1`. All endpoints except health and enrollment require `Author
 
 The upload body is raw ciphertext, not JSON or multipart. The server calculates SHA-256 over ciphertext and does not decrypt or parse it. Backup versions are unique per profile/category.
 
-
 ## Device revocation
 
-A device can invalidate its own bearer token:
+A device can invalidate its own bearer token with `DELETE /api/v1/devices/me`. It returns `204 No Content`; the device must enroll again for a new token.
 
-```http
-DELETE /api/v1/devices/me
-Authorization: Bearer <device-token>
-```
+## LAN testing
 
-The endpoint returns `204 No Content`. The token is rejected on subsequent requests. A revoked device must be enrolled again to receive a new token. This endpoint cannot revoke another device; administrative device management is planned for the authenticated dashboard.
+The Android client accepts an HTTP LAN URL such as `http://192.168.1.20:8080` for development on a trusted private network. HTTP sends account credentials and tokens without transport encryption; use HTTPS for anything beyond isolated LAN testing.
