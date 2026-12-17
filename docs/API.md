@@ -11,3 +11,15 @@ Base path: `/api/v1`. All endpoints except health and enrollment require `Author
 - `GET /api/v1/profiles/{profile_id}/backups/{category}` — download the latest encrypted payload for a category.
 
 The upload body is raw ciphertext, not JSON or multipart. The server calculates SHA-256 over ciphertext and does not decrypt or parse it. Backup versions are unique per profile/category.
+
+
+## Device revocation
+
+A device can invalidate its own bearer token:
+
+```http
+DELETE /api/v1/devices/me
+Authorization: Bearer <device-token>
+```
+
+The endpoint returns `204 No Content`. The token is rejected on subsequent requests. A revoked device must be enrolled again to receive a new token. This endpoint cannot revoke another device; administrative device management is planned for the authenticated dashboard.
