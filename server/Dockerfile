@@ -6,6 +6,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY alembic.ini ./
 COPY migrations ./migrations
 COPY app ./app
+COPY app/static ./app/static
 RUN mkdir -p /data/backups && chown -R 10001:10001 /data/backups
 USER 10001:10001
 EXPOSE 8080
