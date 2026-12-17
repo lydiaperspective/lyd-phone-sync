@@ -16,10 +16,10 @@ import org.json.JSONObject
 class ContactsSyncWorker(appContext: Context, params: WorkerParameters) : CoroutineWorker(appContext, params) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         try {
-            val server = inputData.getString("server_url") ?: return@withContext Result.failure()
-            val token = inputData.getString("device_token") ?: return@withContext Result.failure()
-            val profile = inputData.getString("profile_id") ?: return@withContext Result.failure()
             val store = SecureStore(applicationContext)
+            val server = store.get("server_url") ?: return@withContext Result.failure()
+            val token = store.get("device_token") ?: return@withContext Result.failure()
+            val profile = store.get("selected_profile") ?: return@withContext Result.failure()
             val encodedKey = store.get("backup_data_key") ?: return@withContext Result.failure()
             val key = SecretKeySpec(Base64.getDecoder().decode(encodedKey), "AES")
             val payload = collectContacts()
