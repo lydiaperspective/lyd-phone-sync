@@ -79,6 +79,63 @@ def revoke_current_device(device: Device = Depends(require_device), db: Session 
     db.commit()
     return Response(status_code=204)
 
+@app.get("/api/v1/account/profiles")
+def list_account_profiles(user: User = Depends(require_account), db: Session = Depends(get_db)):
+    """List every profile on devices enrolled to this account, including revoked devices."""
+    rows = (
+        db.query(Profile, Device)
+        .join(Device, Profile.device_id == Device.id)
+        .filter(Device.user_id == user.id)
+        .order_by(Profile.created_at.desc())
+        .all()
+    )
+    return [
+        {
+            "id": profile.id,
+            "name": profile.name,
+            "created_at": profile.created_at,
+            "device_id": device.id,
+            "device_name": device.display_name,
+            "device_revoked": device.revoked_at is not None,
+        }
+        for profile, device in rows
+    ]
+
+def owned_account_profile(profile_id: str, user: User, db: Session) -> Profile:
+    row = (
+        db.query(Profile)
+        .join(Device, Profile.device_id == Device.id)
+        .filter(Profile.id == profile_id, Device.user_id == user.id)
+        .first()
+    )
+    if row is None:
+        raise HTTPException(status_code=404, detail="Profile not found")
+    return row
+
+@app.get("/api/v1/account/profiles/{profile_id}/backups", response_model=list[BackupResponse])
+def list_account_backups(profile_id: str, user: User = Depends(require_account), db: Session = Depends(get_db)):
+    profile = owned_account_profile(profile_id, user, db)
+    return db.query(Backup).filter(Backup.profile_id == profile.id).order_by(Backup.created_at.desc()).all()
+
+@app.get("/api/v1/account/profiles/{profile_id}/backups/{category}/{version}")
+def download_account_backup(profile_id: str, category: str, version: int,
+                            user: User = Depends(require_account), db: Session = Depends(get_db)):
+    profile = owned_account_profile(profile_id, user, db)
+    validate_category(category)
+    record = db.query(Backup).filter(
+        Backup.profile_id == profile.id,
+        Backup.category == category,
+        Backup.version == version,
+    ).first()
+    if record is None or not Path(record.object_path).is_file():
+        raise HTTPException(status_code=404, detail="Backup not found")
+    return FileResponse(
+        record.object_path,
+        media_type="application/octet-stream",
+        filename=f"{category}-{record.version}.blob",
+        headers={"X-Backup-Version": str(record.version), "X-Backup-SHA256": record.sha256},
+    )
+
 @app.get("/api/v1/profiles", response_model=list[ProfileResponse])
 def list_profiles(device: Device = Depends(require_device), db: Session = Depends(get_db)):
     return db.query(Profile).filter(Profile.device_id == device.id).order_by(Profile.created_at.desc()).all()
