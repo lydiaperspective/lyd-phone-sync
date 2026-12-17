@@ -1,8 +1,9 @@
 import hashlib
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from sqlalchemy.orm import Session
 from .db import get_db
 from .models import Backup, Device, Profile
@@ -29,6 +30,12 @@ def enroll(payload: EnrollRequest, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(device)
     return EnrollResponse(device_id=device.id, device_token=token)
+
+@app.delete("/api/v1/devices/me", status_code=204)
+def revoke_current_device(device: Device = Depends(require_device), db: Session = Depends(get_db)):
+    device.revoked_at = datetime.now(timezone.utc)
+    db.commit()
+    return Response(status_code=204)
 
 @app.get("/api/v1/profiles", response_model=list[ProfileResponse])
 def list_profiles(device: Device = Depends(require_device), db: Session = Depends(get_db)):
