@@ -35,7 +35,7 @@ def register_account(payload: AccountCredentials, db: Session = Depends(get_db))
         db.refresh(user)
     except IntegrityError:
         db.rollback()
-        raise HTTPException(status_code=409, detail="An account with that email already exists")
+        raise HTTPException(status_code=409, detail="That email is already registered. Switch to Log in or use a different email address.")
     return issue_account_session(user, db)
 
 @app.post("/api/v1/account/login", response_model=AccountResponse)
