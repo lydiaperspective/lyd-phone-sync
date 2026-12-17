@@ -2,7 +2,7 @@
 
 Self-hosted Android data synchronization for devices you control.
 
-Initial scope: FastAPI, PostgreSQL, Podman Compose, device enrollment, named profiles, opaque encrypted backup storage, and an Android Kotlin starter app.
+Initial scope: FastAPI, PostgreSQL, Podman Compose, account registration/login, device enrollment, named profiles, opaque encrypted backup storage, and an Android Kotlin client.
 
 ## Quick start
 
@@ -10,20 +10,23 @@ The Compose stack contains the API and PostgreSQL database, their private networ
 
 1. Copy `.env.example` to `.env`.
 2. Generate two different URL-safe secrets with `openssl rand -hex 32`; set one as `POSTGRES_PASSWORD` and copy that same value into the password portion of `DATABASE_URL`. Use the other as `ENROLLMENT_TOKEN`.
-3. Start the complete server stack from the repository root:
+3. Keep `API_BIND_ADDRESS=0.0.0.0` to allow devices on your LAN to reach the server. If you want localhost-only access, set it to `127.0.0.1`.
+4. Start the complete server stack from the repository root:
 
    ```sh
    podman compose -f deployment/compose.yaml up -d --build
    ```
 
-4. Check service status and API health:
+5. Check service status and API health:
 
    ```sh
    podman compose -f deployment/compose.yaml ps
    curl http://127.0.0.1:8080/health
    ```
 
-5. Keep the API private. It is published on localhost only; use Tailscale Serve or a trusted HTTPS reverse proxy on the host for remote access.
+6. On the phone, enter `http://<server-LAN-IP>:8080`, tap **Test connection**, then register or log in. Both devices must be on the same trusted LAN and the host firewall must allow TCP port 8080 from that LAN.
+
+**LAN security:** HTTP is unencrypted. It exposes account credentials and bearer tokens to anyone able to observe that network traffic. Use this only on a trusted isolated LAN for development; use HTTPS through a trusted reverse proxy or Tailscale Serve for remote/untrusted networks. Restrict host firewall access to your LAN; do not forward port 8080 from the public internet.
 
 Useful operations:
 
@@ -43,8 +46,8 @@ This is an initial development scaffold, not a security-audited production backu
 
 ## Android development APK
 
-GitHub Actions builds the Android **debug APK** when Android source changes are pushed to `main`, or when the workflow is started manually from the Actions tab.
+GitHub Actions builds the Android **debug APK** for Android source changes on `main`, for pull requests, or when the workflow is started manually from the Actions tab.
 
-The workflow publishes a separate prerelease for each run, named **Development build #N** with a unique `dev-N` tag. Download `lyd-phone-sync-debug.apk` from the repository's [Releases](https://github.com/lydiaperspective/lyd-phone-sync/releases) page. Each workflow run also keeps the APK as a downloadable Actions artifact for 14 days.
+The workflow publishes a separate prerelease for each push/manual run, named **Development build #N** with a unique `dev-N` tag. Download `lyd-phone-sync-debug.apk` from the repository's [Releases](https://github.com/lydiaperspective/lyd-phone-sync/releases) page. Each workflow run also keeps the APK as a downloadable Actions artifact for 14 days.
 
-This is an unsigned-by-you debug build intended for development/testing, not an F-Droid-ready or production release. Android may require you to approve installation from the app/source you use to open the APK. The app is still an early starter and does not yet perform phone-data synchronization.
+This is an unsigned-by-you debug build intended for development/testing, not an F-Droid-ready or production release. Android may require you to approve installation from the app/source you use to open the APK. Account and profile setup are available; phone-data collection and automatic backup sync are not enabled yet.
