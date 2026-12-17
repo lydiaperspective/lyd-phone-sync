@@ -131,7 +131,7 @@ private fun LydPhoneSyncApp() {
     val settingsExpanded = remember { mutableStateOf(false) }
     val recoveryDialog = remember { mutableStateOf<Pair<String, String>?>(null) }
     val recoveryConfirmed = remember { mutableStateOf(secureStore.get("recovery_confirmed") == "yes") }
-    val contactsSyncEnabled = remember { mutableStateOf(secureStore.get("sync_contacts") != "no") }
+    val contactsSyncEnabled = remember { mutableStateOf(secureStore.get("sync_contacts") == "yes") }
     val appsSyncEnabled = remember { mutableStateOf(false) }
     val autoSyncEnabled = remember { mutableStateOf(secureStore.get("auto_sync") == "yes") }
     val wifiOnly = remember { mutableStateOf(secureStore.get("sync_wifi_only") == "yes") }
@@ -221,6 +221,7 @@ private fun LydPhoneSyncApp() {
                 selectedProfile.value = secureStore.get("selected_profile")
                     ?.takeIf { id -> profiles.any { it.id == id } }
                 signedIn.value = true
+                updatePeriodicSync()
                 status.value = "Connected. Saved session restored."
             } catch (e: Exception) {
                 secureStore.clearSession()
@@ -434,6 +435,7 @@ private fun LydPhoneSyncApp() {
                                     profiles.add(SyncProfile(item.getString("id"), item.getString("name")))
                                 }
                                 signedIn.value = true
+                                updatePeriodicSync()
                                 status.value = if (authMode.value == "register") "Account created successfully. This phone is connected." else "Signed in successfully. This phone is connected."
                             }
                         }
@@ -520,6 +522,7 @@ private fun LydPhoneSyncApp() {
                             onClick = {
                                 selectedProfile.value = profile.id
                                 secureStore.put("selected_profile", profile.id)
+                                updatePeriodicSync()
                                 status.value = "Selected profile: " + profile.name
                             }
                         ) {
@@ -539,6 +542,7 @@ private fun LydPhoneSyncApp() {
                                 profiles.add(0, profile)
                                 selectedProfile.value = profile.id
                                 secureStore.put("selected_profile", profile.id)
+                                updatePeriodicSync()
                                 status.value = "Created and selected profile: " + profile.name
                             }
                         }
