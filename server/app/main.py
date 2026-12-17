@@ -70,11 +70,16 @@ async def upload_backup(profile_id: str, category: str, request: Request,
     validate_category(category)
     if x_backup_version < 1:
         raise HTTPException(status_code=400, detail="Backup version must be positive")
-    body = await request.body()
+    chunks = []
+    total = 0
+    async for chunk in request.stream():
+        total += len(chunk)
+        if total > settings.max_backup_bytes:
+            raise HTTPException(status_code=413, detail="Backup payload exceeds configured size limit")
+        chunks.append(chunk)
+    body = b"".join(chunks)
     if not body:
         raise HTTPException(status_code=400, detail="Backup payload cannot be empty")
-    if len(body) > settings.max_backup_bytes:
-        raise HTTPException(status_code=413, detail="Backup payload exceeds configured size limit")
     digest = hashlib.sha256(body).hexdigest()
     object_id = str(uuid.uuid4())
     folder = Path(settings.backup_root) / profile.id / category
