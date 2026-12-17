@@ -26,8 +26,6 @@ class ContactsSyncWorker(appContext: Context, params: WorkerParameters) : Corout
             setProgress(workDataOf("stage" to "Reading contacts on this device…"))
             val payload = collectContacts()
             val contactCount = JSONObject(payload).optJSONArray("contacts")?.length() ?: 0
-            setProgress(workDataOf("stage" to "Encrypting contacts…"))
-            val encrypted = BackupCrypto.encrypt(payload.toByteArray(Charsets.UTF_8), key, "contacts")
             val list = request(server, "/api/v1/profiles/$profile/backups", "GET", token)
             val records = JSONArray(list)
             var nextVersion = 1
@@ -37,6 +35,8 @@ class ContactsSyncWorker(appContext: Context, params: WorkerParameters) : Corout
                     nextVersion = maxOf(nextVersion, item.optInt("version", 0) + 1)
                 }
             }
+            setProgress(workDataOf("stage" to "Encrypting contacts…"))
+            val encrypted = BackupCrypto.encrypt(payload.toByteArray(Charsets.UTF_8), key, "contacts", nextVersion)
             setProgress(workDataOf("stage" to "Uploading encrypted contacts…"))
             requestBytes(server, "/api/v1/profiles/$profile/backups/contacts", encrypted, token, nextVersion)
             Result.success(workDataOf("contacts_count" to contactCount))
