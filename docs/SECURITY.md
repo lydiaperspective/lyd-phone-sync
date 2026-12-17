@@ -8,7 +8,9 @@
 - Device bearer tokens are stored as SHA-256 hashes server-side and must be protected on the phone.
 - Backup payload encryption uses AES-256-GCM on the Android client. The server receives only opaque ciphertext; category and version are authenticated as additional data.
 - The data-encryption key can be wrapped into an offline recovery bundle using PBKDF2-HMAC-SHA256 and AES-256-GCM. The recovery code and bundle must be saved separately. Neither should be uploaded to the server or committed to source control.
-- The encryption primitive and recovery-bundle format have unit tests, but they are not yet integrated into the app's contacts upload/restore flow and have not had an independent security review. Do not upload real personal data yet.
+- Contacts backup now collects names and phone numbers locally, encrypts the JSON snapshot with AES-256-GCM, and uploads only ciphertext. The data key is stored encrypted in app-private preferences protected by Android Keystore.
+- Before the first upload, the app asks the user to save a recovery code and wrapped-key bundle separately. Both are required for recovery on a fresh installation. The confirmation is user-attested; it does not verify the user actually saved the material.
+- The current contacts sync is upload-only. Restore/import, fresh-install recovery UI, duplicate handling, and end-to-end recovery tests are still outstanding. Do not rely on this build as the only copy of important contacts.
 - Losing both the device-held key and the recovery code/bundle means losing access to the backup. Test recovery on a second installation before relying on backups.
 - Restrict database and volume access. Back up PostgreSQL and encrypted-object storage together.
 - The Compose file uses persistent named volumes for PostgreSQL and backup objects. `podman compose down` preserves them; `podman compose down -v` deletes them.
