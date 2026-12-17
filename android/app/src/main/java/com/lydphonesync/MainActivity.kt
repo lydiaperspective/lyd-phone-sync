@@ -33,6 +33,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
+import java.net.URI
 import java.net.URL
 
 private data class SyncProfile(val id: String, val name: String)
@@ -104,7 +105,19 @@ private fun LydPhoneSyncApp() {
     fun normalizedUrl(): String {
         val value = serverUrl.value.trim().trimEnd('/')
         require(value.startsWith("http://") || value.startsWith("https://")) { "Enter a full server URL, including http:// or https://" }
-        require(value.substringAfter("://").isNotBlank() && !value.substringAfter("://").contains(" ")) { "Enter a valid server address" }
+        val uri = URI(value)
+        val host = uri.host?.lowercase() ?: throw IllegalArgumentException("Enter a valid server host or LAN IP")
+        if (uri.scheme.equals("http", ignoreCase = true)) {
+            val octets = host.split(".").mapNotNull { it.toIntOrNull() }
+            val privateIpv4 = octets.size == 4 && octets.all { it in 0..255 } &&
+                (octets[0] == 10 || octets[0] == 127 ||
+                    (octets[0] == 192 && octets[1] == 168) ||
+                    (octets[0] == 172 && octets[1] in 16..31) ||
+                    (octets[0] == 169 && octets[1] == 254))
+            require(privateIpv4 || host == "localhost" || host.endsWith(".local")) {
+                "For HTTP, use a private LAN IP (10.x, 172.16–31.x, 192.168.x) or .local host. Use HTTPS for other servers."
+            }
+        }
         return value
     }
 
