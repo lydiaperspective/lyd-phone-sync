@@ -27,9 +27,11 @@ class ContactsSyncWorker(appContext: Context, params: WorkerParameters) : Corout
             val key = SecretKeySpec(Base64.getDecoder().decode(encodedKey), "AES")
             val syncContacts = store.get("sync_contacts") == "yes"
             val syncApps = store.get("sync_app_inventory") == "yes"
-            if (!syncContacts && !syncApps) return@withContext Result.failure(workDataOf("error" to "No sync categories are enabled"))
+            val syncCalendars = store.get("sync_calendars") == "yes"
+            if (!syncContacts && !syncApps && !syncCalendars) return@withContext Result.failure(workDataOf("error" to "No sync categories are enabled"))
             var contactCount = -1
             var appCount = -1
+            var calendarCount = -1
             val existing = JSONArray(request(server, "/api/v1/profiles/$profile/backups", "GET", token))
             fun nextVersion(category: String): Int {
                 var version = 1
@@ -62,7 +64,20 @@ class ContactsSyncWorker(appContext: Context, params: WorkerParameters) : Corout
                 setProgress(workDataOf("stage" to "Uploading encrypted app list…"))
                 requestBytes(server, "/api/v1/profiles/$profile/backups/app-inventory", encrypted, token, version)
             }
-            Result.success(workDataOf("contacts_count" to contactCount, "apps_count" to appCount))
+            if (syncCalendars) {
+                if (applicationContext.checkSelfPermission(android.Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED) {
+                    throw SecurityException("Calendar permission is not granted")
+                }
+                setProgress(workDataOf("stage" to "Reading calendar events on this device…"))
+                val payload = CalendarBackup.collect(applicationContext)
+                calendarCount = JSONObject(payload).optJSONArray("events")?.length() ?: 0
+                val version = nextVersion("calendar")
+                setProgress(workDataOf("stage" to "Encrypting calendar events…"))
+                val encrypted = BackupCrypto.encrypt(payload.toByteArray(Charsets.UTF_8), key, "calendar", version)
+                setProgress(workDataOf("stage" to "Uploading encrypted calendar events…"))
+                requestBytes(server, "/api/v1/profiles/$profile/backups/calendar", encrypted, token, version)
+            }
+            Result.success(workDataOf("contacts_count" to contactCount, "apps_count" to appCount, "calendar_count" to calendarCount))
         } catch (_: java.io.IOException) {
             setProgress(workDataOf("stage" to "Connection interrupted; waiting to retry…"))
             Result.retry()
