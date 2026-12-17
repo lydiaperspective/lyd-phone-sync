@@ -322,7 +322,7 @@ private fun LydPhoneSyncApp() {
                     authFeedback.value?.let { message ->
                         Text(
                             message,
-                            color = if (message.contains("already registered", ignoreCase = true) || message.startsWith("Error", ignoreCase = true)) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                            color = if (message.endsWith("…")) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
                             style = MaterialTheme.typography.bodyMedium
                         )
                     }
