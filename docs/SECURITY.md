@@ -15,7 +15,7 @@
 - Before the first upload, the app asks the user to save a recovery code and wrapped-key bundle separately. Both are required for recovery on a fresh installation. The confirmation is user-attested; it does not verify the user actually saved the material.
 - The app supports local `.lydbackup` export and user-confirmed contacts restore using Android's document picker. Local files contain AES-256-GCM ciphertext, not plaintext contacts.
 - Local restore currently requires the same installation's device-held data key. Recovery-code/bundle import for a fresh installation or another phone is not yet implemented. Restore adds contacts and does not delete or overwrite existing entries; duplicates may be created.
-- Server backup download/restore, duplicate detection, restore preview beyond a contact count, and end-to-end recovery tests remain outstanding. Do not rely on this build as the only copy of important contacts.
+- The web dashboard can download encrypted server backups and decrypt Contacts in-browser with the offline recovery kit. Android-side server download/restore, duplicate detection, richer restore preview, and end-to-end recovery tests remain outstanding. Do not rely on this build as the only copy of important contacts.
 - Losing both the device-held key and the recovery code/bundle means losing access to the backup. Test recovery on a second installation before relying on backups.
 - Restrict database and volume access. Back up PostgreSQL and encrypted-object storage together.
 - The Compose file uses persistent named volumes for PostgreSQL and backup objects. `podman compose down` preserves them; `podman compose down -v` deletes them.
