@@ -3,7 +3,8 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, Response
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from .db import get_db
@@ -12,6 +13,23 @@ from .schemas import AccountCredentials, AccountEnrollRequest, AccountResponse, 
 from .security import constant_time_equal, new_account_token, new_device_token, password_hash, require_account, require_device, token_hash, verify_password
 from .settings import settings
 app = FastAPI(title="Lyd Phone Sync API", version="0.2.0")
+app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    if request.url.path.startswith("/api/") or request.url.path == "/dashboard":
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+@app.get("/dashboard", response_class=HTMLResponse)
+def dashboard():
+    return FileResponse(Path(__file__).parent / "static" / "index.html", media_type="text/html")
+
 
 @app.get("/health")
 def health():
