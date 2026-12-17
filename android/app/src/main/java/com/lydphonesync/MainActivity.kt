@@ -194,7 +194,9 @@ private fun LydPhoneSyncApp() {
     val serverUrl = remember { mutableStateOf(secureStore.get("server_url") ?: "http://") }
     val email = remember { mutableStateOf(secureStore.get("account_email") ?: "") }
     val password = remember { mutableStateOf("") }
-    val profileName = remember { mutableStateOf("Personal") }
+    val profileName = remember { mutableStateOf("") }
+    val profileMenuExpanded = remember { mutableStateOf(false) }
+    val profileDeleteTarget = remember { mutableStateOf<SyncProfile?>(null) }
     val status = remember { mutableStateOf("Not connected") }
     val syncStatus = remember { mutableStateOf("Not synced yet") }
     val syncRunning = remember { mutableStateOf(false) }
@@ -218,6 +220,7 @@ private fun LydPhoneSyncApp() {
     val restoreNeedsPermission = remember { mutableStateOf(false) }
     val recoveryConfirmed = remember { mutableStateOf(secureStore.get("recovery_confirmed") == "yes") }
     val contactsSyncEnabled = remember { mutableStateOf(secureStore.get("sync_contacts") == "yes") }
+    val appInventorySyncEnabled = remember { mutableStateOf(secureStore.get("sync_app_inventory") == "yes") }
     val autoSyncEnabled = remember { mutableStateOf(secureStore.get("auto_sync") == "yes") }
     val wifiOnly = remember { mutableStateOf(secureStore.get("sync_wifi_only") == "yes") }
     val chargingOnly = remember { mutableStateOf(secureStore.get("sync_charging_only") == "yes") }
@@ -238,7 +241,12 @@ private fun LydPhoneSyncApp() {
                 WorkInfo.State.RUNNING -> info.progress.getString("stage") ?: "Syncing contacts securely…"
                 WorkInfo.State.SUCCEEDED -> {
                     val count = info.outputData.getInt("contacts_count", -1)
-                    if (count >= 0) "Contacts sync completed successfully ($count contacts)." else "Contacts sync completed successfully."
+                    val apps = info.outputData.getInt("apps_count", -1)
+                    val parts = buildList {
+                        if (count >= 0) add("$count contacts")
+                        if (apps >= 0) add("$apps installed apps")
+                    }
+                    "Sync completed successfully" + if (parts.isNotEmpty()) " (" + parts.joinToString(", ") + ")." else "."
                 }
                 WorkInfo.State.FAILED -> "Contacts sync failed: " +
                     (info.outputData.getString("error") ?: "Please check your connection and try again.")
@@ -283,8 +291,8 @@ private fun LydPhoneSyncApp() {
     fun queueManualSync() {
         require(signedIn.value) { "Log in before syncing" }
         require(selectedProfile.value != null) { "Select a sync profile first" }
-        require(contactsSyncEnabled.value) { "Turn on Contacts in sync settings first" }
-        require(contactsGranted.value) { "Allow Contacts access first" }
+        require(contactsSyncEnabled.value || appInventorySyncEnabled.value) { "Enable at least one data category in Settings" }
+        require(!contactsSyncEnabled.value || contactsGranted.value) { "Allow Contacts access first" }
         require(recoveryConfirmed.value && secureStore.get("backup_data_key") != null) {
             "Create and save your recovery kit before the first backup"
         }
@@ -299,7 +307,8 @@ private fun LydPhoneSyncApp() {
         secureStore.put("auto_sync", if (autoSyncEnabled.value) "yes" else "no")
         workManager.cancelUniqueWork("lyd-contacts-periodic-sync")
         if (autoSyncEnabled.value && signedIn.value && selectedProfile.value != null &&
-            contactsSyncEnabled.value && recoveryConfirmed.value && contactsGranted.value) {
+            (contactsSyncEnabled.value || appInventorySyncEnabled.value) && recoveryConfirmed.value &&
+            (!contactsSyncEnabled.value || contactsGranted.value)) {
             val work = PeriodicWorkRequestBuilder<ContactsSyncWorker>(autoIntervalHours.value, TimeUnit.HOURS)
                 .setConstraints(syncConstraints())
                 .addTag("lyd-periodic-sync")
@@ -626,6 +635,30 @@ private fun LydPhoneSyncApp() {
                             Text("Settings", style = MaterialTheme.typography.titleLarge)
                         }
                     Text("Sync settings", style = MaterialTheme.typography.titleMedium)
+                    Text("Data categories", style = MaterialTheme.typography.titleMedium)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Contacts")
+                            Text("Encrypted names and phone numbers.", style = MaterialTheme.typography.bodySmall)
+                        }
+                        Switch(checked = contactsSyncEnabled.value, onCheckedChange = {
+                            contactsSyncEnabled.value = it
+                            secureStore.put("sync_contacts", if (it) "yes" else "no")
+                            updatePeriodicSync()
+                        })
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Installed apps")
+                            Text("Sync app names, Android package IDs and installation sources. Only launcher-visible apps are included; app data is not accessed.", style = MaterialTheme.typography.bodySmall)
+                        }
+                        Switch(checked = appInventorySyncEnabled.value, onCheckedChange = {
+                            appInventorySyncEnabled.value = it
+                            secureStore.put("sync_app_inventory", if (it) "yes" else "no")
+                            updatePeriodicSync()
+                        })
+                    }
+
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Automatic background sync")
@@ -698,25 +731,8 @@ private fun LydPhoneSyncApp() {
                             modifier = Modifier.fillMaxWidth().padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text("Data categories", style = MaterialTheme.typography.titleMedium)
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text("Contacts")
-                                    Text("Names and phone numbers are encrypted on this phone before upload.", style = MaterialTheme.typography.bodySmall)
-                                }
-                                Switch(checked = contactsSyncEnabled.value, onCheckedChange = {
-                                    contactsSyncEnabled.value = it
-                                    secureStore.put("sync_contacts", if (it) "yes" else "no")
-                                    updatePeriodicSync()
-                                })
-                            }
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text("Installed apps")
-                                    Text("Inventory sync is not implemented yet.", style = MaterialTheme.typography.bodySmall)
-                                }
-                                Switch(checked = false, onCheckedChange = {}, enabled = false)
-                            }
+                            Text("Enabled sync categories: " + listOfNotNull(if (contactsSyncEnabled.value) "Contacts" else null, if (appInventorySyncEnabled.value) "Installed apps" else null).ifEmpty { listOf("None") }.joinToString(", "), style = MaterialTheme.typography.bodySmall)
+                            TextButton(onClick = { settingsScreen.value = true }) { Text("Manage sync categories in Settings") }
                             Text("SMS and call history are not available in this build. Photos are intentionally handled by Immich.", style = MaterialTheme.typography.bodySmall)
                             if (contactCount.value != null) Text("Contacts found in last scan: " + contactCount.value.toString())
                             Button(enabled = !busy.value && contactsGranted.value, onClick = {
@@ -743,7 +759,7 @@ private fun LydPhoneSyncApp() {
                                     localRestoreLauncher.launch(arrayOf("application/octet-stream", "*/*"))
                                 }) { Text("Restore from file") }
                             }
-                            Button(enabled = !busy.value && contactsSyncEnabled.value, onClick = {
+                            Button(enabled = !busy.value && (contactsSyncEnabled.value || appInventorySyncEnabled.value), onClick = {
                                 try { queueManualSync() } catch (e: Exception) { status.value = e.message ?: "Unable to queue sync" }
                             }) { Text("Sync now") }
                             if (syncRunning.value) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
@@ -751,38 +767,60 @@ private fun LydPhoneSyncApp() {
                             Text("The first backup requires a recovery kit. Keep the recovery code and bundle separately; neither is sent to the server.", style = MaterialTheme.typography.bodySmall)
                         }
                     }
-                    if (profiles.isEmpty()) Text("No profiles yet. Create one below.")
-                    profiles.forEach { profile ->
-                        OutlinedButton(
-                            modifier = Modifier.fillMaxWidth(),
-                            onClick = {
-                                selectedProfile.value = profile.id
-                                secureStore.put("selected_profile", profile.id)
-                                updatePeriodicSync()
-                                status.value = "Selected profile: " + profile.name
+                    Text("Sync profile for this phone", style = MaterialTheme.typography.titleMedium)
+                    Box {
+                        OutlinedButton(onClick = { profileMenuExpanded.value = true }) {
+                            Text((profiles.firstOrNull { it.id == selectedProfile.value }?.name ?: "Choose profile") + " ▾")
+                        }
+                        DropdownMenu(expanded = profileMenuExpanded.value, onDismissRequest = { profileMenuExpanded.value = false }) {
+                            OutlinedTextField(
+                                value = profileName.value,
+                                onValueChange = { profileName.value = it },
+                                label = { Text("New profile name") },
+                                singleLine = true,
+                                modifier = Modifier.padding(horizontal = 12.dp)
+                            )
+                            DropdownMenuItem(
+                                text = { Text("＋ Create profile") },
+                                enabled = !busy.value && profileName.value.isNotBlank(),
+                                onClick = {
+                                    profileMenuExpanded.value = false
+                                    runTask {
+                                        val created = JSONObject(request(
+                                            normalizedUrl(), "/api/v1/profiles", "POST",
+                                            JSONObject().put("name", profileName.value.trim()), deviceToken.value
+                                        ))
+                                        val profile = SyncProfile(created.getString("id"), created.getString("name"))
+                                        profiles.add(0, profile)
+                                        selectedProfile.value = profile.id
+                                        secureStore.put("selected_profile", profile.id)
+                                        profileName.value = ""
+                                        updatePeriodicSync()
+                                        status.value = "Created and selected profile: " + profile.name
+                                    }
+                                }
+                            )
+                            profiles.forEach { profile ->
+                                DropdownMenuItem(
+                                    text = { Text((if (selectedProfile.value == profile.id) "✓ " else "") + profile.name) },
+                                    trailingIcon = {
+                                        TextButton(onClick = {
+                                            profileMenuExpanded.value = false
+                                            profileDeleteTarget.value = profile
+                                        }) { Text("🗑") }
+                                    },
+                                    onClick = {
+                                        selectedProfile.value = profile.id
+                                        secureStore.put("selected_profile", profile.id)
+                                        profileMenuExpanded.value = false
+                                        updatePeriodicSync()
+                                        status.value = "Selected profile: " + profile.name
+                                    }
+                                )
                             }
-                        ) {
-                            Text((if (selectedProfile.value == profile.id) "✓ " else "") + profile.name)
+                            if (profiles.isEmpty()) Text("No existing profiles", modifier = Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall)
                         }
                     }
-                    OutlinedTextField(value = profileName.value, onValueChange = { profileName.value = it }, modifier = Modifier.fillMaxWidth(), label = { Text("New profile name") }, singleLine = true)
-                    Button(
-                        enabled = !busy.value && profileName.value.isNotBlank(),
-                        onClick = {
-                            runTask {
-                                val created = JSONObject(request(
-                                    normalizedUrl(), "/api/v1/profiles", "POST",
-                                    JSONObject().put("name", profileName.value.trim()), deviceToken.value
-                                ))
-                                val profile = SyncProfile(created.getString("id"), created.getString("name"))
-                                profiles.add(0, profile)
-                                selectedProfile.value = profile.id
-                                secureStore.put("selected_profile", profile.id)
-                                updatePeriodicSync()
-                                status.value = "Created and selected profile: " + profile.name
-                            }
-                        }
-                    ) { Text("Create profile") }
                     if (selectedProfile.value != null) {
                         Text("Selected profile: " + (profiles.firstOrNull { it.id == selectedProfile.value }?.name ?: "Unknown"))
                     }
@@ -815,6 +853,33 @@ private fun LydPhoneSyncApp() {
                         },
                         dismissButton = {
                             TextButton(onClick = { restorePreview.value = null }) { Text("Cancel") }
+                        }
+                    )
+                }
+                profileDeleteTarget.value?.let { profile ->
+                    AlertDialog(
+                        onDismissRequest = { profileDeleteTarget.value = null },
+                        title = { Text("Delete profile?") },
+                        text = { Text("Delete “${profile.name}” and permanently remove all of its server backups? This cannot be undone.") },
+                        confirmButton = {
+                            TextButton(enabled = !busy.value, onClick = {
+                                profileDeleteTarget.value = null
+                                runTask {
+                                    request(normalizedUrl(), "/api/v1/profiles/${profile.id}", "DELETE", token = deviceToken.value)
+                                    profiles.removeAll { it.id == profile.id }
+                                    if (selectedProfile.value == profile.id) {
+                                        selectedProfile.value = null
+                                        secureStore.put("selected_profile", "")
+                                        workManager.cancelUniqueWork("lyd-contacts-periodic-sync")
+                                        workManager.cancelUniqueWork("lyd-manual-contacts-sync")
+                                    }
+                                    updatePeriodicSync()
+                                    status.value = "Deleted profile and its stored backups: " + profile.name
+                                }
+                            }) { Text("Delete permanently") }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { profileDeleteTarget.value = null }) { Text("Cancel") }
                         }
                     )
                 }
