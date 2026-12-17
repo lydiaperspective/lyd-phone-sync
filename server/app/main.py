@@ -4,13 +4,11 @@ from pathlib import Path
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
-from .db import Base, engine, get_db
+from .db import get_db
 from .models import Backup, Device, Profile
 from .schemas import BackupResponse, EnrollRequest, EnrollResponse, ProfileCreate, ProfileResponse
 from .security import constant_time_equal, new_device_token, require_device, token_hash
 from .settings import settings
-
-Base.metadata.create_all(bind=engine)
 Path(settings.backup_root).mkdir(parents=True, exist_ok=True)
 app = FastAPI(title="Lyd Phone Sync API", version="0.1.0")
 
