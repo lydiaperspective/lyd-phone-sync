@@ -14,6 +14,9 @@
 - [x] Contacts: encrypted local file export and user-confirmed restore on the same installation
 - [ ] Contacts: server download/restore, recovery-kit import on a fresh installation, and duplicate handling
 - [x] Launcher-visible installed-app inventory (display name, package ID and installer source) using limited package visibility
+- [x] Optional encrypted Android calendar snapshots, including recurrence definitions, using explicit READ_CALENDAR permission
+- [ ] Calendar browser-side decrypt/preview, restore, event conflict detection and multi-device merge
+- [ ] Separate opt-in CalDAV interoperability service with dedicated credentials/storage and a clear non-E2EE warning; do not expose encrypted Lyd backups as plaintext CalDAV resources
 - [x] WorkManager scheduling with network and charging constraints
 - [x] User-visible sync progress and result feedback
 - [x] Follow Android system light/dark theme
