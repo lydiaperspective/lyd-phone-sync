@@ -41,7 +41,7 @@ class ContactsSyncWorker(appContext: Context, params: WorkerParameters) : Corout
             }
             if (syncContacts) {
                 if (applicationContext.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
-                    throw java.io.IOException("Contacts permission is not granted")
+                    throw SecurityException("Contacts permission is not granted")
                 }
                 setProgress(workDataOf("stage" to "Reading contacts on this device…"))
                 val payload = collectContacts()
@@ -122,7 +122,7 @@ class ContactsSyncWorker(appContext: Context, params: WorkerParameters) : Corout
                 }
             } catch (_: Exception) { null }
             val sourceName = if (installSource == null) {
-                "Preinstalled or unknown"
+                "Unknown (no installer recorded)"
             } else {
                 try {
                     packageManager.getApplicationLabel(packageManager.getApplicationInfo(installSource, 0)).toString()
