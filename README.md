@@ -38,15 +38,15 @@ podman compose -f deployment/compose.yaml down
 
 `down` preserves the named data volumes. Do not use `down -v` unless you intend to permanently delete the database and stored backups. The Compose file builds the API image locally; PostgreSQL is pulled from the official image.
 
-See docs/SECURITY.md before storing personal data.
+Set `BACKUP_VERSIONS_TO_KEEP` in `.env` to control how many newest versions are kept for each profile and category (default `5`; minimum `1`). The API prunes older versions after each successful upload. See docs/SECURITY.md before storing personal data.
 
 ## Web dashboard
 
 Open `https://<your-server>/dashboard` (or `http://<server-LAN-IP>:8080/dashboard` for isolated LAN testing) and sign in with the same registered account email and password used in the Android app. The dashboard lists profiles across the account's enrolled devices, backup categories, versions, timestamps, checksums, and storage usage. It can download encrypted backup files. For Contacts backups, the browser can decrypt and display contacts locally after you provide the recovery bundle and recovery code. The bundle and code are processed only in the browser and are never sent to the server. Use HTTPS and a trusted device/browser before entering recovery material; clear decrypted data and log out when finished.
 
-The Android **Settings** button opens a separate scrollable settings screen containing sync scheduling, network/charging constraints, permissions, recovery-kit controls, and log out.
+The Android **Settings** button opens a separate scrollable settings screen containing data-category toggles, sync scheduling, network/charging constraints, permissions, recovery-kit controls, and log out. The profile dropdown lets you select an existing profile, type a new name and create a profile, or delete a profile after confirmation. Deleting a profile permanently deletes its server-side backup versions.
 
-The server stores encrypted payload bytes and never receives the client encryption key. Contacts and launcher-visible app inventory are the first Android collectors. SMS, call logs and Seedvault require separate feasibility work. Photos are intentionally excluded in favor of Immich.
+The server stores encrypted payload bytes and never receives the client encryption key. Contacts and launcher-visible app inventory are the first Android collectors. Enable either category in Android **Settings**. App inventory includes the app's display name, package ID and installer source; only launcher-visible apps are listed, and no app-private data is read. The dashboard can decrypt and display both Contacts and installed-app inventory locally in the browser. SMS, call logs and Seedvault require separate feasibility work. Photos are intentionally excluded in favor of Immich.
 
 This is an initial development scaffold, not a security-audited production backup system.
 
