@@ -143,3 +143,57 @@ def test_account_logout_revokes_dashboard_session(client):
     logged_out = client.post("/api/v1/account/logout", headers=headers(token))
     assert logged_out.status_code == 204
     assert client.get("/api/v1/account/profiles", headers=headers(token)).status_code == 401
+
+
+def test_backup_retention_keeps_newest_versions_per_category(client, monkeypatch):
+    from app.settings import settings
+
+    monkeypatch.setattr(settings, "backup_versions_to_keep", 2)
+    device = enroll(client)
+    profile = client.post(
+        "/api/v1/profiles", json={"name": "Retention"}, headers=headers(device["device_token"])
+    ).json()
+    for version in range(1, 5):
+        response = client.put(
+            f"/api/v1/profiles/{profile['id']}/backups/contacts",
+            content=f"encrypted-{version}".encode(),
+            headers={**headers(device["device_token"]), "X-Backup-Version": str(version)},
+        )
+        assert response.status_code == 200
+
+    backups = client.get(
+        f"/api/v1/profiles/{profile['id']}/backups",
+        headers=headers(device["device_token"]),
+    )
+    assert [item["version"] for item in backups.json()] == [4, 3]
+    assert client.get(
+        f"/api/v1/profiles/{profile['id']}/backups/contacts/2",
+        headers=headers(device["device_token"]),
+    ).status_code == 404
+
+
+def test_profile_delete_removes_backups_and_rejects_other_device(client):
+    first = enroll(client, "First phone")
+    second = enroll(client, "Second phone")
+    profile = client.post(
+        "/api/v1/profiles", json={"name": "Delete me"}, headers=headers(first["device_token"])
+    ).json()
+    upload = client.put(
+        f"/api/v1/profiles/{profile['id']}/backups/contacts",
+        content=b"opaque-ciphertext",
+        headers={**headers(first["device_token"]), "X-Backup-Version": "1"},
+    )
+    assert upload.status_code == 200
+
+    forbidden = client.delete(
+        f"/api/v1/profiles/{profile['id']}", headers=headers(second["device_token"])
+    )
+    assert forbidden.status_code == 404
+
+    deleted = client.delete(
+        f"/api/v1/profiles/{profile['id']}", headers=headers(first["device_token"])
+    )
+    assert deleted.status_code == 204
+    assert client.get(
+        f"/api/v1/profiles/{profile['id']}/backups", headers=headers(first["device_token"])
+    ).status_code == 404
