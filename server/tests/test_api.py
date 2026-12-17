@@ -63,3 +63,11 @@ def test_backup_upload_download_and_version_conflict(client):
         headers={**headers, "X-Backup-Version": "1"},
     )
     assert duplicate.status_code == 409
+
+
+def test_device_can_revoke_its_own_token(client):
+    device = enroll(client)
+    revoked = client.delete("/api/v1/devices/me", headers=auth(device["device_token"]))
+    assert revoked.status_code == 204
+    rejected = client.get("/api/v1/profiles", headers=auth(device["device_token"]))
+    assert rejected.status_code == 401
