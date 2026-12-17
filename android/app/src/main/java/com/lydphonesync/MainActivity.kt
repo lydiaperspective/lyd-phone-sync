@@ -1,9 +1,18 @@
 package com.lydphonesync
 
 import android.os.Build
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.PowerManager
+import android.provider.Settings
+import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -96,6 +105,24 @@ private fun LydPhoneSyncApp() {
     val profiles = remember { mutableStateListOf<SyncProfile>() }
     val selectedProfile = remember { mutableStateOf<String?>(null) }
     val deviceToken = remember { mutableStateOf(secureStore.get("device_token")) }
+    val contactsGranted = remember {
+        mutableStateOf(context.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED)
+    }
+    val powerManager = remember { context.getSystemService(Context.POWER_SERVICE) as PowerManager }
+    val batteryExempt = remember { mutableStateOf(powerManager.isIgnoringBatteryOptimizations(context.packageName)) }
+
+    val contactsPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        contactsGranted.value = granted
+        status.value = if (granted) "Contacts access allowed." else "Contacts access not granted. You can allow it later in Android settings."
+    }
+    val batterySettingsLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        batteryExempt.value = powerManager.isIgnoringBatteryOptimizations(context.packageName)
+        status.value = if (batteryExempt.value) "Unrestricted battery use enabled." else "Battery optimization remains enabled. Background sync may be delayed."
+    }
 
     LaunchedEffect(Unit) {
         val savedToken = deviceToken.value
@@ -163,6 +190,69 @@ private fun LydPhoneSyncApp() {
             ) {
                 Text("Lyd Phone Sync", style = MaterialTheme.typography.headlineMedium)
                 Text("Connect this phone to your private backup server.")
+
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    shape = MaterialTheme.shapes.medium
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text("Permissions and background access", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "Grant only the access you want Lyd Phone Sync to use. You can change these choices later in Android settings.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Contacts")
+                                Text(
+                                    if (contactsGranted.value) "Allowed" else "Not allowed",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                            if (!contactsGranted.value) {
+                                OutlinedButton(onClick = {
+                                    contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
+                                }) { Text("Allow") }
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Unrestricted battery use")
+                                Text(
+                                    if (batteryExempt.value) "Allowed" else "Battery optimization is active",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                            if (!batteryExempt.value) {
+                                OutlinedButton(onClick = {
+                                    val intent = Intent(
+                                        Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                        Uri.parse("package:" + context.packageName)
+                                    )
+                                    try {
+                                        batterySettingsLauncher.launch(intent)
+                                    } catch (_: Exception) {
+                                        batterySettingsLauncher.launch(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                                    }
+                                }) { Text("Allow") }
+                            }
+                        }
+                        Text(
+                            "Battery access is optional. Allowing it asks Android not to apply its usual battery limits to this app; it can improve reliability of future background sync but may increase battery use. You can decline.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
 
                 OutlinedTextField(
                     value = serverUrl.value,
