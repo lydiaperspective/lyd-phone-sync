@@ -37,6 +37,7 @@ import java.net.URI
 import java.net.URL
 
 private data class SyncProfile(val id: String, val name: String)
+private class ApiException(message: String) : Exception(message)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -64,7 +65,7 @@ private fun apiRequest(baseUrl: String, path: String, method: String = "GET", bo
         val response = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
         if (code !in 200..299) {
             val detail = try { JSONObject(response).optString("detail", "HTTP $code") } catch (_: Exception) { "HTTP $code" }
-            throw IOException(detail)
+            throw ApiException(detail)
         }
         return response
     } finally {
