@@ -4,6 +4,7 @@ import android.os.Build
 import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.ContentProviderOperation
 import android.net.Uri
 import android.os.PowerManager
 import android.provider.Settings
@@ -25,6 +26,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -51,6 +54,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
@@ -61,9 +65,78 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.io.ByteArrayInputStream
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
+
+
+private fun collectLocalContacts(context: Context): String {
+    val result = JSONArray()
+    val cursor = context.contentResolver.query(
+        ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+        arrayOf(
+            ContactsContract.CommonDataKinds.Phone.CONTACT_ID,
+            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+            ContactsContract.CommonDataKinds.Phone.NUMBER
+        ),
+        null, null,
+        ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " COLLATE NOCASE ASC"
+    ) ?: return JSONObject().put("format", 1).put("contacts", result).toString()
+    cursor.use {
+        val idCol = it.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.CONTACT_ID)
+        val nameCol = it.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+        val numberCol = it.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.NUMBER)
+        val contacts = linkedMapOf<String, JSONObject>()
+        while (it.moveToNext()) {
+            val id = it.getString(idCol) ?: continue
+            val item = contacts.getOrPut(id) {
+                JSONObject().put("display_name", it.getString(nameCol) ?: "")
+                    .put("phone_numbers", JSONArray())
+            }
+            val number = it.getString(numberCol)
+            if (!number.isNullOrBlank()) item.getJSONArray("phone_numbers").put(number)
+        }
+        contacts.values.forEach(result::put)
+    }
+    return JSONObject().put("format", 1).put("contacts", result).toString()
+}
+
+private fun restoreLocalContacts(context: Context, contacts: JSONArray): Int {
+    var restored = 0
+    for (i in 0 until contacts.length()) {
+        val contact = contacts.optJSONObject(i) ?: continue
+        val name = contact.optString("display_name").trim()
+        val numbers = contact.optJSONArray("phone_numbers") ?: JSONArray()
+        if (name.isBlank() && numbers.length() == 0) continue
+        val operations = ArrayList<ContentProviderOperation>()
+        val rawIndex = operations.size
+        operations.add(ContentProviderOperation.newInsert(ContactsContract.RawContacts.CONTENT_URI)
+            .withValue(ContactsContract.RawContacts.ACCOUNT_TYPE, null)
+            .withValue(ContactsContract.RawContacts.ACCOUNT_NAME, null)
+            .build())
+        if (name.isNotBlank()) {
+            operations.add(ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
+                .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, rawIndex)
+                .withValue(ContactsContract.Data.MIMETYPE, ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE)
+                .withValue(ContactsContract.CommonDataKinds.StructuredName.DISPLAY_NAME, name)
+                .build())
+        }
+        for (j in 0 until numbers.length()) {
+            val number = numbers.optString(j).trim()
+            if (number.isBlank()) continue
+            operations.add(ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
+                .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, rawIndex)
+                .withValue(ContactsContract.Data.MIMETYPE, ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE)
+                .withValue(ContactsContract.CommonDataKinds.Phone.NUMBER, number)
+                .withValue(ContactsContract.CommonDataKinds.Phone.TYPE, ContactsContract.CommonDataKinds.Phone.TYPE_OTHER)
+                .build())
+        }
+        context.contentResolver.applyBatch(ContactsContract.AUTHORITY, operations)
+        restored++
+    }
+    return restored
+}
 
 private data class SyncProfile(val id: String, val name: String)
 private class ApiException(message: String) : Exception(message)
@@ -132,6 +205,8 @@ private fun LydPhoneSyncApp() {
     val contactCount = remember { mutableStateOf<Int?>(null) }
     val settingsExpanded = remember { mutableStateOf(false) }
     val recoveryDialog = remember { mutableStateOf<Pair<String, String>?>(null) }
+    val restorePreview = remember { mutableStateOf<JSONArray?>(null) }
+    val restoreNeedsPermission = remember { mutableStateOf(false) }
     val recoveryConfirmed = remember { mutableStateOf(secureStore.get("recovery_confirmed") == "yes") }
     val contactsSyncEnabled = remember { mutableStateOf(secureStore.get("sync_contacts") == "yes") }
     val autoSyncEnabled = remember { mutableStateOf(secureStore.get("auto_sync") == "yes") }
@@ -194,6 +269,53 @@ private fun LydPhoneSyncApp() {
         updatePeriodicSync()
         status.value = if (granted) "Contacts access allowed." else "Contacts access not granted. You can allow it later in Android settings."
     }
+    val localExportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
+        if (uri != null) runTask {
+            val encoded = secureStore.get("backup_data_key")
+                ?: throw IllegalStateException("Create a recovery kit before exporting an encrypted backup")
+            val key = SecretKeySpec(Base64.getDecoder().decode(encoded), "AES")
+            val json = withContext(Dispatchers.IO) { collectLocalContacts(context) }
+            val encrypted = BackupCrypto.encrypt(json.toByteArray(Charsets.UTF_8), key, "contacts")
+            val fileBytes = "LYDLOCAL1".toByteArray(Charsets.US_ASCII) + encrypted
+            withContext(Dispatchers.IO) {
+                context.contentResolver.openOutputStream(uri, "w")?.use { it.write(fileBytes) }
+                    ?: throw IOException("Could not open the selected backup destination")
+            }
+            status.value = "Encrypted contacts backup exported successfully."
+        }
+    }
+    val localRestoreLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) runTask {
+            val encoded = secureStore.get("backup_data_key")
+                ?: throw IllegalStateException("This device has no backup key. Restore the recovery kit first.")
+            val key = SecretKeySpec(Base64.getDecoder().decode(encoded), "AES")
+            val bytes = withContext(Dispatchers.IO) {
+                context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    ?: throw IOException("Could not read the selected backup file")
+            }
+            val header = "LYDLOCAL1".toByteArray(Charsets.US_ASCII)
+            require(bytes.size > header.size && bytes.copyOfRange(0, header.size).contentEquals(header)) {
+                "This is not a supported Lyd local backup file"
+            }
+            val plaintext = BackupCrypto.decrypt(bytes.copyOfRange(header.size, bytes.size), key, "contacts")
+            val json = JSONObject(String(plaintext, Charsets.UTF_8))
+            require(json.optInt("format") == 1) { "Unsupported contacts backup version" }
+            val contacts = json.optJSONArray("contacts") ?: throw IllegalArgumentException("Backup has no contacts")
+            restorePreview.value = contacts
+            status.value = "Backup validated. Review the number of contacts before restoring."
+        }
+    }
+    val writeContactsPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted && restorePreview.value != null) restoreNeedsPermission.value = false
+        else if (!granted) status.value = "Contacts write permission was not granted. Nothing was restored."
+    }
+
     val batterySettingsLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) {
@@ -260,7 +382,8 @@ private fun LydPhoneSyncApp() {
         return value
     }
 
-    MaterialTheme {
+    val darkTheme = isSystemInDarkTheme()
+    MaterialTheme(colorScheme = if (darkTheme) darkColorScheme() else lightColorScheme()) {
         Surface(modifier = Modifier.fillMaxSize()) {
             Column(
                 modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
@@ -505,6 +628,18 @@ private fun LydPhoneSyncApp() {
                                     status.value = "Local contacts scan complete."
                                 }
                             }) { Text("Scan contacts") }
+                            Text("Local encrypted backup")
+                            Text("Export saves a .lydbackup file to a folder you choose. Restore validates and decrypts a backup created with this app's current encryption key.", style = MaterialTheme.typography.bodySmall)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(enabled = !busy.value && contactsGranted.value, onClick = {
+                                    if (secureStore.get("backup_data_key") == null) {
+                                        status.value = "Create your recovery kit before exporting a backup."
+                                    } else localExportLauncher.launch("lyd-contacts-backup.lydbackup")
+                                }) { Text("Export to file") }
+                                OutlinedButton(enabled = !busy.value, onClick = {
+                                    localRestoreLauncher.launch(arrayOf("application/octet-stream", "*/*"))
+                                }) { Text("Restore from file") }
+                            }
                             Button(enabled = !busy.value && contactsSyncEnabled.value, onClick = {
                                 try { queueManualSync() } catch (e: Exception) { status.value = e.message ?: "Unable to queue sync" }
                             }) { Text("Sync now") }
@@ -596,6 +731,33 @@ private fun LydPhoneSyncApp() {
                 }
 
                 Text("Status: " + status.value, style = MaterialTheme.typography.bodyMedium)
+                restorePreview.value?.let { contacts ->
+                    AlertDialog(
+                        onDismissRequest = { restorePreview.value = null },
+                        title = { Text("Restore contacts?") },
+                        text = {
+                            Text("The encrypted backup is valid and contains ${contacts.length()} contacts. Restoring adds these entries to the phone's address book. Existing contacts are not deleted or overwritten; duplicates may be created.")
+                        },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                if (context.checkSelfPermission(Manifest.permission.WRITE_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+                                    restoreNeedsPermission.value = true
+                                    writeContactsPermissionLauncher.launch(Manifest.permission.WRITE_CONTACTS)
+                                } else {
+                                    val snapshot = contacts
+                                    restorePreview.value = null
+                                    runTask {
+                                        val added = withContext(Dispatchers.IO) { restoreLocalContacts(context, snapshot) }
+                                        status.value = "Restore complete. Added $added contacts. Review your address book for duplicates."
+                                    }
+                                }
+                            }) { Text("Restore contacts") }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { restorePreview.value = null }) { Text("Cancel") }
+                        }
+                    )
+                }
                 recoveryDialog.value?.let { (code, bundle) ->
                     AlertDialog(
                         onDismissRequest = { recoveryDialog.value = null },
