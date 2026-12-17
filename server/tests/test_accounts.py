@@ -108,6 +108,8 @@ def test_web_dashboard_lists_account_profiles_and_downloads_ciphertext(client):
     page = client.get("/dashboard")
     assert page.status_code == 200
     assert "Lyd Phone Sync" in page.text
+    assert "default-src 'self'" in page.headers["content-security-policy"]
+    assert client.get("/static/dashboard.js").status_code == 200
 
 
 def test_web_dashboard_cannot_read_another_accounts_profiles(client):
