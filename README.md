@@ -6,10 +6,34 @@ Initial scope: FastAPI, PostgreSQL, Podman Compose, device enrollment, named pro
 
 ## Quick start
 
+The Compose stack contains the API and PostgreSQL database, their private network, persistent database and backup volumes, startup ordering, and health checks. You only need Podman Compose and a local `.env` file for secrets/configuration.
+
 1. Copy `.env.example` to `.env`.
-2. Replace the database password and enrollment token with long random secrets.
-3. Run `podman compose -f deployment/compose.yaml up -d --build`.
-4. Reach the API through your Tailscale network. The API binds to localhost by default; use Tailscale Serve or a trusted HTTPS reverse proxy.
+2. Generate two different URL-safe secrets with `openssl rand -hex 32`; use one for `POSTGRES_PASSWORD` and the other for `ENROLLMENT_TOKEN`.
+3. Start the complete server stack from the repository root:
+
+   ```sh
+   podman compose -f deployment/compose.yaml up -d --build
+   ```
+
+4. Check service status and API health:
+
+   ```sh
+   podman compose -f deployment/compose.yaml ps
+   curl http://127.0.0.1:8080/health
+   ```
+
+5. Keep the API private. It is published on localhost only; use Tailscale Serve or a trusted HTTPS reverse proxy on the host for remote access.
+
+Useful operations:
+
+```sh
+podman compose -f deployment/compose.yaml logs -f
+podman compose -f deployment/compose.yaml restart
+podman compose -f deployment/compose.yaml down
+```
+
+`down` preserves the named data volumes. Do not use `down -v` unless you intend to permanently delete the database and stored backups. The Compose file builds the API image locally; PostgreSQL is pulled from the official image.
 
 See docs/SECURITY.md before storing personal data.
 
