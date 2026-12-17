@@ -44,7 +44,7 @@ def upgrade() -> None:
         sa.Column("size_bytes", sa.Integer(), nullable=False),
         sa.Column("sha256", sa.String(length=64), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
-        sa.UniqueConstraint("profile_id", "category", "version", name="uq_backup_profile_category_version"),
+        sa.UniqueConstraint("profile_id", "category", "version"),
     )
     op.create_index("ix_backups_profile_id", "backups", ["profile_id"])
     op.create_index("ix_backups_category", "backups", ["category"])
