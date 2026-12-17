@@ -196,8 +196,8 @@ function renderContacts(profile, backup, contacts) {
   if (!contacts.length) list.append(element("p", "muted", "No contacts in this backup."));
   for (const contact of contacts) {
     const item = element("article", "contact");
-    item.append(element("strong", "", contact.name || "Unnamed contact"));
-    for (const number of (contact.phones || [])) item.append(element("p", "fine", number));
+    item.append(element("strong", "", contact.display_name || "Unnamed contact"));
+    for (const number of (contact.phone_numbers || [])) item.append(element("p", "fine", number));
     list.append(item);
   }
   show("decrypted-panel", true);
