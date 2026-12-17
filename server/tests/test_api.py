@@ -1,6 +1,18 @@
 import hashlib
 
 
+def enroll(client, device_name="Test phone"):
+    response = client.post(
+        "/api/v1/devices/enroll",
+        json={
+            "enrollment_token": "test-enrollment-token-which-is-long-enough",
+            "device_name": device_name,
+        },
+    )
+    assert response.status_code == 200
+    return response.json()
+
+
 def auth(token):
     return {"Authorization": f"Bearer {token}"}
 

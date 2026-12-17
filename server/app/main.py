@@ -4,17 +4,60 @@ from datetime import datetime, timezone
 from pathlib import Path
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import FileResponse, Response
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from .db import get_db
-from .models import Backup, Device, Profile
-from .schemas import BackupResponse, EnrollRequest, EnrollResponse, ProfileCreate, ProfileResponse
-from .security import constant_time_equal, new_device_token, require_device, token_hash
+from .models import Backup, Device, Profile, User
+from .schemas import AccountCredentials, AccountEnrollRequest, AccountResponse, BackupResponse, EnrollRequest, EnrollResponse, ProfileCreate, ProfileResponse
+from .security import constant_time_equal, new_account_token, new_device_token, password_hash, require_account, require_device, token_hash, verify_password
 from .settings import settings
-app = FastAPI(title="Lyd Phone Sync API", version="0.1.0")
+app = FastAPI(title="Lyd Phone Sync API", version="0.2.0")
 
 @app.get("/health")
 def health():
     return {"status": "ok", "service": "lyd-phone-sync"}
+
+def issue_account_session(user: User, db: Session) -> AccountResponse:
+    token = new_account_token()
+    user.account_token_hash = token_hash(token)
+    db.commit()
+    return AccountResponse(account_token=token, email=user.email)
+
+@app.post("/api/v1/account/register", response_model=AccountResponse)
+def register_account(payload: AccountCredentials, db: Session = Depends(get_db)):
+    email = payload.email.strip().lower()
+    if "@" not in email or email.startswith("@") or email.endswith("@"):
+        raise HTTPException(status_code=422, detail="Enter a valid email address")
+    user = User(email=email, password_hash=password_hash(payload.password))
+    db.add(user)
+    try:
+        db.commit()
+        db.refresh(user)
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="An account with that email already exists")
+    return issue_account_session(user, db)
+
+@app.post("/api/v1/account/login", response_model=AccountResponse)
+def login_account(payload: AccountCredentials, db: Session = Depends(get_db)):
+    email = payload.email.strip().lower()
+    user = db.query(User).filter(User.email == email).first()
+    if user is None or not verify_password(payload.password, user.password_hash):
+        raise HTTPException(status_code=401, detail="Email or password is incorrect")
+    return issue_account_session(user, db)
+
+@app.post("/api/v1/devices/enroll-account", response_model=EnrollResponse)
+def enroll_account_device(payload: AccountEnrollRequest, user: User = Depends(require_account), db: Session = Depends(get_db)):
+    name = payload.device_name.strip()
+    if not name:
+        raise HTTPException(status_code=422, detail="Device name cannot be blank")
+    token = new_device_token()
+    device = Device(user_id=user.id, display_name=name, model=payload.model,
+                    android_version=payload.android_version, token_hash=token_hash(token))
+    db.add(device)
+    db.commit()
+    db.refresh(device)
+    return EnrollResponse(device_id=device.id, device_token=token)
 
 @app.post("/api/v1/devices/enroll", response_model=EnrollResponse)
 def enroll(payload: EnrollRequest, db: Session = Depends(get_db)):
