@@ -7,13 +7,17 @@ on:
     paths:
       - "android/**"
       - ".github/workflows/android-dev-apk.yml"
+  pull_request:
+    paths:
+      - "android/**"
+      - ".github/workflows/android-dev-apk.yml"
   workflow_dispatch:
 
 permissions:
   contents: write
 
 concurrency:
-  group: android-dev-apk
+  group: android-dev-apk-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -61,6 +65,7 @@ jobs:
           retention-days: 14
 
       - name: Publish rolling development release
+        if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: dev-${{ github.run_number }}
