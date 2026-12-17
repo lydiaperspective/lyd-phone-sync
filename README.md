@@ -9,7 +9,7 @@ Initial scope: FastAPI, PostgreSQL, Podman Compose, device enrollment, named pro
 The Compose stack contains the API and PostgreSQL database, their private network, persistent database and backup volumes, startup ordering, and health checks. You only need Podman Compose and a local `.env` file for secrets/configuration.
 
 1. Copy `.env.example` to `.env`.
-2. Generate two different URL-safe secrets with `openssl rand -hex 32`; use one for `POSTGRES_PASSWORD` and the other for `ENROLLMENT_TOKEN`.
+2. Generate two different URL-safe secrets with `openssl rand -hex 32`; set one as `POSTGRES_PASSWORD` and copy that same value into the password portion of `DATABASE_URL`. Use the other as `ENROLLMENT_TOKEN`.
 3. Start the complete server stack from the repository root:
 
    ```sh
