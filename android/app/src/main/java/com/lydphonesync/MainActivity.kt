@@ -212,7 +212,7 @@ private fun LydPhoneSyncApp() {
     val powerManager = remember { context.getSystemService(Context.POWER_SERVICE) as PowerManager }
     val batteryExempt = remember { mutableStateOf(powerManager.isIgnoringBatteryOptimizations(context.packageName)) }
     val contactCount = remember { mutableStateOf<Int?>(null) }
-    val settingsExpanded = remember { mutableStateOf(false) }
+    val settingsScreen = remember { mutableStateOf(false) }
     val recoveryDialog = remember { mutableStateOf<Pair<String, String>?>(null) }
     val restorePreview = remember { mutableStateOf<JSONArray?>(null) }
     val restoreNeedsPermission = remember { mutableStateOf(false) }
@@ -442,7 +442,7 @@ private fun LydPhoneSyncApp() {
                 Text("Lyd Phone Sync", style = MaterialTheme.typography.headlineMedium)
                 Text("Connect this phone to your private backup server.")
 
-                if (!contactsGranted.value) {
+                if (!signedIn.value || settingsScreen.value) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     color = MaterialTheme.colorScheme.surfaceVariant,
@@ -617,25 +617,76 @@ private fun LydPhoneSyncApp() {
                 }
 
                 if (signedIn.value) {
+                    if (settingsScreen.value) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            OutlinedButton(onClick = { settingsScreen.value = false }) { Text("← Back") }
+                            Text("Settings", style = MaterialTheme.typography.titleLarge)
+                        }
+                    Text("Sync settings", style = MaterialTheme.typography.titleMedium)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Automatic background sync")
+                            Text("Back up enabled categories on a schedule.", style = MaterialTheme.typography.bodySmall)
+                        }
+                        Switch(checked = autoSyncEnabled.value, onCheckedChange = {
+                            autoSyncEnabled.value = it
+                            updatePeriodicSync()
+                            status.value = if (it) "Automatic sync enabled." else "Automatic sync paused."
+                        })
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Wi-Fi only")
+                            Text("Avoid metered mobile data.", style = MaterialTheme.typography.bodySmall)
+                        }
+                        Switch(checked = wifiOnly.value, onCheckedChange = {
+                            wifiOnly.value = it
+                            secureStore.put("sync_wifi_only", if (it) "yes" else "no")
+                            updatePeriodicSync()
+                        })
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Only while charging")
+                            Text("Wait until the phone is plugged in.", style = MaterialTheme.typography.bodySmall)
+                        }
+                        Switch(checked = chargingOnly.value, onCheckedChange = {
+                            chargingOnly.value = it
+                            secureStore.put("sync_charging_only", if (it) "yes" else "no")
+                            updatePeriodicSync()
+                        })
+                    }
+                    Text("Background interval")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(6L, 12L, 24L).forEach { hours ->
+                            OutlinedButton(onClick = {
+                                autoIntervalHours.value = hours
+                                secureStore.put("sync_interval_hours", hours.toString())
+                                updatePeriodicSync()
+                            }) { Text((if (autoIntervalHours.value == hours) "✓ " else "") + "${hours}h") }
+                        }
+                    }
+                    OutlinedButton(onClick = { createRecoveryKit() }) { Text(if (recoveryConfirmed.value) "Replace / show recovery kit" else "Create recovery kit") }
+                    if (recoveryConfirmed.value) Text("Recovery kit marked as saved. Create a replacement if you need a new code.", style = MaterialTheme.typography.bodySmall)
+                    OutlinedButton(onClick = {
+                        workManager.cancelUniqueWork("lyd-contacts-periodic-sync")
+                        workManager.cancelUniqueWork("lyd-manual-contacts-sync")
+                        secureStore.clearSession()
+                        deviceToken.value = null
+                        selectedProfile.value = null
+                        profiles.clear()
+                        signedIn.value = false
+                        settingsScreen.value = false
+                        connected.value = true
+                        status.value = "Signed out. Log in or register to connect this phone again."
+                    }) { Text("Log out") }
+                    } else {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("Your backups", style = MaterialTheme.typography.titleLarge)
-                        Box {
-                            OutlinedButton(onClick = { settingsExpanded.value = true }) { Text("Settings ⚙") }
-                            DropdownMenu(expanded = settingsExpanded.value, onDismissRequest = { settingsExpanded.value = false }) {
-                                DropdownMenuItem(text = { Text("Log out") }, onClick = {
-                                    settingsExpanded.value = false
-                                    workManager.cancelUniqueWork("lyd-contacts-periodic-sync")
-                                    workManager.cancelUniqueWork("lyd-manual-contacts-sync")
-                                    secureStore.clearSession()
-                                    deviceToken.value = null
-                                    selectedProfile.value = null
-                                    profiles.clear()
-                                    signedIn.value = false
-                                    connected.value = true
-                                    status.value = "Signed out. Log in or register to connect this phone again."
-                                })
-                            }
-                        }
+                        OutlinedButton(onClick = { settingsScreen.value = true }) { Text("Settings ⚙") }
                     }
                     Text("Sync profile for this phone", style = MaterialTheme.typography.titleLarge)
                     Surface(
@@ -735,53 +786,8 @@ private fun LydPhoneSyncApp() {
                     if (selectedProfile.value != null) {
                         Text("Selected profile: " + (profiles.firstOrNull { it.id == selectedProfile.value }?.name ?: "Unknown"))
                     }
+                    }
                     Text("Your session token, email and server address are encrypted in app-private storage. Your password is not saved.", style = MaterialTheme.typography.bodySmall)
-                    Text("Sync settings", style = MaterialTheme.typography.titleMedium)
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Automatic background sync")
-                            Text("Back up enabled categories on a schedule.", style = MaterialTheme.typography.bodySmall)
-                        }
-                        Switch(checked = autoSyncEnabled.value, onCheckedChange = {
-                            autoSyncEnabled.value = it
-                            updatePeriodicSync()
-                            status.value = if (it) "Automatic sync enabled." else "Automatic sync paused."
-                        })
-                    }
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Wi-Fi only")
-                            Text("Avoid metered mobile data.", style = MaterialTheme.typography.bodySmall)
-                        }
-                        Switch(checked = wifiOnly.value, onCheckedChange = {
-                            wifiOnly.value = it
-                            secureStore.put("sync_wifi_only", if (it) "yes" else "no")
-                            updatePeriodicSync()
-                        })
-                    }
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Only while charging")
-                            Text("Wait until the phone is plugged in.", style = MaterialTheme.typography.bodySmall)
-                        }
-                        Switch(checked = chargingOnly.value, onCheckedChange = {
-                            chargingOnly.value = it
-                            secureStore.put("sync_charging_only", if (it) "yes" else "no")
-                            updatePeriodicSync()
-                        })
-                    }
-                    Text("Background interval")
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(6L, 12L, 24L).forEach { hours ->
-                            OutlinedButton(onClick = {
-                                autoIntervalHours.value = hours
-                                secureStore.put("sync_interval_hours", hours.toString())
-                                updatePeriodicSync()
-                            }) { Text((if (autoIntervalHours.value == hours) "✓ " else "") + "${hours}h") }
-                        }
-                    }
-                    OutlinedButton(onClick = { createRecoveryKit() }) { Text(if (recoveryConfirmed.value) "Replace / show recovery kit" else "Create recovery kit") }
-                    if (recoveryConfirmed.value) Text("Recovery kit marked as saved. Create a replacement if you need a new code.", style = MaterialTheme.typography.bodySmall)
                 }
 
                 Text("Status: " + status.value, style = MaterialTheme.typography.bodyMedium)
