@@ -52,6 +52,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import kotlinx.coroutines.Dispatchers
@@ -108,6 +110,7 @@ private suspend fun request(base: String, path: String, method: String = "GET", 
 private fun LydPhoneSyncApp() {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     val secureStore = remember { SecureStore(context.applicationContext) }
     val serverUrl = remember { mutableStateOf(secureStore.get("server_url") ?: "http://") }
     val email = remember { mutableStateOf(secureStore.get("account_email") ?: "") }
@@ -198,6 +201,7 @@ private fun LydPhoneSyncApp() {
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         contactsGranted.value = granted
+        updatePeriodicSync()
         status.value = if (granted) "Contacts access allowed." else "Contacts access not granted. You can allow it later in Android settings."
     }
     val batterySettingsLauncher = rememberLauncherForActivityResult(
@@ -453,7 +457,6 @@ private fun LydPhoneSyncApp() {
                         androidx.compose.material3.Box {
                             OutlinedButton(onClick = { settingsExpanded.value = true }) { Text("Settings ⚙") }
                             DropdownMenu(expanded = settingsExpanded.value, onDismissRequest = { settingsExpanded.value = false }) {
-                                DropdownMenuItem(text = { Text("Settings and sync options") }, onClick = { settingsExpanded.value = false; status.value = "Sync options are shown below." })
                                 DropdownMenuItem(text = { Text("Log out") }, onClick = {
                                     settingsExpanded.value = false
                                     workManager.cancelUniqueWork("lyd-contacts-periodic-sync")
@@ -613,8 +616,10 @@ private fun LydPhoneSyncApp() {
                                 Text("Save these separately. The code and bundle are required to recover your encrypted backups after reinstalling or changing phones.")
                                 Text("Recovery code", style = MaterialTheme.typography.titleSmall)
                                 Text(code, style = MaterialTheme.typography.bodySmall)
+                                TextButton(onClick = { clipboard.setText(AnnotatedString(code)) }) { Text("Copy recovery code") }
                                 Text("Recovery bundle", style = MaterialTheme.typography.titleSmall)
                                 Text(bundle, style = MaterialTheme.typography.bodySmall)
+                                TextButton(onClick = { clipboard.setText(AnnotatedString(bundle)) }) { Text("Copy recovery bundle") }
                                 Text("Keep both private. Do not send either to the server.", style = MaterialTheme.typography.bodySmall)
                             }
                         },
