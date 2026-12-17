@@ -61,8 +61,8 @@ jobs:
       - name: Publish rolling development release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: dev-latest
-          name: Development build (latest)
+          tag_name: dev-${{ github.run_number }}
+          name: Development build #${{ github.run_number }}
           prerelease: true
           make_latest: false
           generate_release_notes: true
