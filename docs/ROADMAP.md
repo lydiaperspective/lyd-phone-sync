@@ -15,12 +15,13 @@
 - [ ] Contacts: server download/restore, recovery-kit import on a fresh installation, and duplicate handling
 - Launcher-visible installed-app inventory using limited package visibility
 - [x] WorkManager scheduling with network and charging constraints
-- [ ] User-visible background sync history and result reporting
+- [x] User-visible sync progress and result feedback
 - [x] Follow Android system light/dark theme
 
 ## Milestone 2 — web dashboard
-- [ ] Separate human/admin authentication (not reuse device tokens)
-- [ ] Device/profile overview, storage usage and backup history
+- [x] Account login using registered credentials and account-scoped authorization (separate from device tokens)
+- [x] Device/profile overview, storage usage and backup history
+- [x] Browser-side Contacts decryption using the offline recovery kit; keys are not sent to the server
 - [ ] Backup retention and deletion controls
 
 ## Milestone 3 — extended data
