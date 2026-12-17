@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.PowerManager
 import android.provider.Settings
 import android.content.pm.PackageManager
+import android.provider.ContactsContract
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -110,6 +111,7 @@ private fun LydPhoneSyncApp() {
     }
     val powerManager = remember { context.getSystemService(Context.POWER_SERVICE) as PowerManager }
     val batteryExempt = remember { mutableStateOf(powerManager.isIgnoringBatteryOptimizations(context.packageName)) }
+    val contactCount = remember { mutableStateOf<Int?>(null) }
 
     val contactsPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -340,6 +342,44 @@ private fun LydPhoneSyncApp() {
 
                 if (signedIn.value) {
                     Text("Sync profile for this phone", style = MaterialTheme.typography.titleLarge)
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        shape = MaterialTheme.shapes.medium
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text("Contacts", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "First data type in development. Scan your address book locally to verify access. Contact details stay on this phone; encrypted backup upload is not enabled yet.",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            if (contactCount.value != null) {
+                                Text("Contacts found: " + contactCount.value.toString())
+                            }
+                            Button(
+                                enabled = !busy.value && contactsGranted.value,
+                                onClick = {
+                                    runTask {
+                                        val count = withContext(Dispatchers.IO) {
+                                            context.contentResolver.query(
+                                                ContactsContract.Contacts.CONTENT_URI,
+                                                arrayOf(ContactsContract.Contacts._ID),
+                                                null,
+                                                null,
+                                                null
+                                            )?.use { cursor -> cursor.count } ?: 0
+                                        }
+                                        contactCount.value = count
+                                        status.value = "Local contacts scan complete. Nothing was uploaded."
+                                    }
+                                }
+                            ) { Text(if (contactsGranted.value) "Scan contacts on this phone" else "Allow Contacts access above first") }
+                            Text("Other categories planned: installed-app inventory. SMS and call history require separate Android-role and distribution-policy review. Photos remain with Immich.", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
                     if (profiles.isEmpty()) Text("No profiles yet. Create one below.")
                     profiles.forEach { profile ->
                         OutlinedButton(
@@ -382,7 +422,7 @@ private fun LydPhoneSyncApp() {
                         signedIn.value = false
                         status.value = "Signed out. Your saved session token was cleared."
                     }) { Text("Log out") }
-                    Text("Backup collectors and automatic sync are not enabled yet.", style = MaterialTheme.typography.bodySmall)
+                    Text("Automatic background sync is not enabled yet.", style = MaterialTheme.typography.bodySmall)
                 }
 
                 Text("Status: " + status.value, style = MaterialTheme.typography.bodyMedium)
