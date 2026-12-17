@@ -182,6 +182,9 @@ private fun LydPhoneSyncApp() {
     }
 
     fun createRecoveryKit() {
+        recoveryConfirmed.value = false
+        secureStore.put("recovery_confirmed", "no")
+        updatePeriodicSync()
         val encoded = secureStore.get("backup_data_key") ?: Base64.getEncoder().encodeToString(
             BackupCrypto.generateDataKey().encoded
         ).also { secureStore.put("backup_data_key", it) }
@@ -596,11 +599,8 @@ private fun LydPhoneSyncApp() {
                             }) { Text((if (autoIntervalHours.value == hours) "✓ " else "") + "${hours}h") }
                         }
                     }
-                    if (!recoveryConfirmed.value) {
-                        OutlinedButton(onClick = { createRecoveryKit() }) { Text("Create recovery kit") }
-                    } else {
-                        Text("Recovery kit marked as saved.", style = MaterialTheme.typography.bodySmall)
-                    }
+                    OutlinedButton(onClick = { createRecoveryKit() }) { Text(if (recoveryConfirmed.value) "Replace / show recovery kit" else "Create recovery kit") }
+                    if (recoveryConfirmed.value) Text("Recovery kit marked as saved. Create a replacement if you need a new code.", style = MaterialTheme.typography.bodySmall)
                 }
 
                 Text("Status: " + status.value, style = MaterialTheme.typography.bodyMedium)
