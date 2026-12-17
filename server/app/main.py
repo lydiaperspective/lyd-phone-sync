@@ -1,0 +1,104 @@
+import hashlib
+import uuid
+from pathlib import Path
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi.responses import FileResponse
+from sqlalchemy.orm import Session
+from .db import Base, engine, get_db
+from .models import Backup, Device, Profile
+from .schemas import BackupResponse, EnrollRequest, EnrollResponse, ProfileCreate, ProfileResponse
+from .security import constant_time_equal, new_device_token, require_device, token_hash
+from .settings import settings
+
+Base.metadata.create_all(bind=engine)
+Path(settings.backup_root).mkdir(parents=True, exist_ok=True)
+app = FastAPI(title="Lyd Phone Sync API", version="0.1.0")
+
+@app.get("/health")
+def health():
+    return {"status": "ok", "service": "lyd-phone-sync"}
+
+@app.post("/api/v1/devices/enroll", response_model=EnrollResponse)
+def enroll(payload: EnrollRequest, db: Session = Depends(get_db)):
+    if not constant_time_equal(payload.enrollment_token, settings.enrollment_token):
+        raise HTTPException(status_code=401, detail="Invalid enrollment token")
+    token = new_device_token()
+    device = Device(display_name=payload.device_name.strip(), model=payload.model,
+                    android_version=payload.android_version, token_hash=token_hash(token))
+    if not device.display_name:
+        raise HTTPException(status_code=422, detail="Device name cannot be blank")
+    db.add(device)
+    db.commit()
+    db.refresh(device)
+    return EnrollResponse(device_id=device.id, device_token=token)
+
+@app.get("/api/v1/profiles", response_model=list[ProfileResponse])
+def list_profiles(device: Device = Depends(require_device), db: Session = Depends(get_db)):
+    return db.query(Profile).filter(Profile.device_id == device.id).order_by(Profile.created_at.desc()).all()
+
+@app.post("/api/v1/profiles", response_model=ProfileResponse)
+def create_profile(payload: ProfileCreate, device: Device = Depends(require_device), db: Session = Depends(get_db)):
+    name = payload.name.strip()
+    if not name:
+        raise HTTPException(status_code=422, detail="Profile name cannot be blank")
+    profile = Profile(device_id=device.id, name=name)
+    db.add(profile)
+    db.commit()
+    db.refresh(profile)
+    return profile
+
+def owned_profile(profile_id: str, device: Device, db: Session) -> Profile:
+    profile = db.query(Profile).filter(Profile.id == profile_id, Profile.device_id == device.id).first()
+    if profile is None:
+        raise HTTPException(status_code=404, detail="Profile not found")
+    return profile
+
+def validate_category(category: str):
+    if not category or len(category) > 64 or not category.replace("-", "").replace("_", "").isalnum():
+        raise HTTPException(status_code=400, detail="Invalid backup category")
+
+@app.get("/api/v1/profiles/{profile_id}/backups", response_model=list[BackupResponse])
+def list_backups(profile_id: str, device: Device = Depends(require_device), db: Session = Depends(get_db)):
+    profile = owned_profile(profile_id, device, db)
+    return db.query(Backup).filter(Backup.profile_id == profile.id).order_by(Backup.created_at.desc()).all()
+
+@app.put("/api/v1/profiles/{profile_id}/backups/{category}", response_model=BackupResponse)
+async def upload_backup(profile_id: str, category: str, request: Request,
+                        device: Device = Depends(require_device), db: Session = Depends(get_db),
+                        x_backup_version: int = Header(default=1, alias="X-Backup-Version")):
+    profile = owned_profile(profile_id, device, db)
+    validate_category(category)
+    if x_backup_version < 1:
+        raise HTTPException(status_code=400, detail="Backup version must be positive")
+    body = await request.body()
+    if not body:
+        raise HTTPException(status_code=400, detail="Backup payload cannot be empty")
+    if len(body) > settings.max_backup_bytes:
+        raise HTTPException(status_code=413, detail="Backup payload exceeds configured size limit")
+    digest = hashlib.sha256(body).hexdigest()
+    object_id = str(uuid.uuid4())
+    folder = Path(settings.backup_root) / profile.id / category
+    folder.mkdir(parents=True, exist_ok=True)
+    object_path = folder / f"{x_backup_version}-{object_id}.blob"
+    object_path.write_bytes(body)
+    record = Backup(profile_id=profile.id, category=category, version=x_backup_version,
+                    object_path=str(object_path), size_bytes=len(body), sha256=digest)
+    try:
+        db.add(record)
+        db.commit()
+        db.refresh(record)
+    except Exception:
+        db.rollback()
+        object_path.unlink(missing_ok=True)
+        raise HTTPException(status_code=409, detail="That backup version already exists")
+    return record
+
+@app.get("/api/v1/profiles/{profile_id}/backups/{category}")
+def download_backup(profile_id: str, category: str, device: Device = Depends(require_device), db: Session = Depends(get_db)):
+    profile = owned_profile(profile_id, device, db)
+    validate_category(category)
+    record = db.query(Backup).filter(Backup.profile_id == profile.id, Backup.category == category).order_by(Backup.version.desc()).first()
+    if record is None or not Path(record.object_path).is_file():
+        raise HTTPException(status_code=404, detail="Backup not found")
+    return FileResponse(record.object_path, media_type="application/octet-stream", filename=f"{category}-{record.version}.blob",
+                        headers={"X-Backup-Version": str(record.version), "X-Backup-SHA256": record.sha256})
