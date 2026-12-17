@@ -149,7 +149,10 @@ def test_backup_retention_keeps_newest_versions_per_category(client, monkeypatch
     from app.settings import settings
 
     monkeypatch.setattr(settings, "backup_versions_to_keep", 2)
-    device = enroll(client)
+    device = client.post(
+        "/api/v1/devices/enroll",
+        json={"enrollment_token": "test-enrollment-token-which-is-long-enough", "device_name": "Retention phone"},
+    ).json()
     profile = client.post(
         "/api/v1/profiles", json={"name": "Retention"}, headers=headers(device["device_token"])
     ).json()
@@ -173,8 +176,14 @@ def test_backup_retention_keeps_newest_versions_per_category(client, monkeypatch
 
 
 def test_profile_delete_removes_backups_and_rejects_other_device(client):
-    first = enroll(client, "First phone")
-    second = enroll(client, "Second phone")
+    first = client.post(
+        "/api/v1/devices/enroll",
+        json={"enrollment_token": "test-enrollment-token-which-is-long-enough", "device_name": "First phone"},
+    ).json()
+    second = client.post(
+        "/api/v1/devices/enroll",
+        json={"enrollment_token": "test-enrollment-token-which-is-long-enough", "device_name": "Second phone"},
+    ).json()
     profile = client.post(
         "/api/v1/profiles", json={"name": "Delete me"}, headers=headers(first["device_token"])
     ).json()
