@@ -20,12 +20,15 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -79,8 +82,10 @@ private suspend fun request(base: String, path: String, method: String = "GET", 
 @Composable
 private fun LydPhoneSyncApp() {
     val scope = rememberCoroutineScope()
-    val serverUrl = remember { mutableStateOf("http://") }
-    val email = remember { mutableStateOf("") }
+    val context = LocalContext.current
+    val secureStore = remember { SecureStore(context.applicationContext) }
+    val serverUrl = remember { mutableStateOf(secureStore.get("server_url") ?: "http://") }
+    val email = remember { mutableStateOf(secureStore.get("account_email") ?: "") }
     val password = remember { mutableStateOf("") }
     val profileName = remember { mutableStateOf("Personal") }
     val status = remember { mutableStateOf("Not connected") }
@@ -90,7 +95,35 @@ private fun LydPhoneSyncApp() {
     val authMode = remember { mutableStateOf("login") }
     val profiles = remember { mutableStateListOf<SyncProfile>() }
     val selectedProfile = remember { mutableStateOf<String?>(null) }
-    val deviceToken = remember { mutableStateOf<String?>(null) }
+    val deviceToken = remember { mutableStateOf(secureStore.get("device_token")) }
+
+    LaunchedEffect(Unit) {
+        val savedToken = deviceToken.value
+        val savedServer = secureStore.get("server_url")
+        if (savedToken != null && !savedServer.isNullOrBlank()) {
+            try {
+                status.value = "Restoring saved session…"
+                request(savedServer, "/health")
+                connected.value = true
+                val list = JSONArray(request(savedServer, "/api/v1/profiles", token = savedToken))
+                profiles.clear()
+                for (i in 0 until list.length()) {
+                    val item = list.getJSONObject(i)
+                    profiles.add(SyncProfile(item.getString("id"), item.getString("name")))
+                }
+                selectedProfile.value = secureStore.get("selected_profile")
+                    ?.takeIf { id -> profiles.any { it.id == id } }
+                signedIn.value = true
+                status.value = "Connected. Saved session restored."
+            } catch (e: Exception) {
+                secureStore.clearSession()
+                deviceToken.value = null
+                connected.value = false
+                signedIn.value = false
+                status.value = "Saved session expired or server unavailable. Please connect and log in again."
+            }
+        }
+    }
 
     fun runTask(task: suspend () -> Unit) {
         if (busy.value) return
@@ -133,7 +166,16 @@ private fun LydPhoneSyncApp() {
 
                 OutlinedTextField(
                     value = serverUrl.value,
-                    onValueChange = { serverUrl.value = it; connected.value = false; signedIn.value = false },
+                    onValueChange = {
+                        serverUrl.value = it
+                        secureStore.put("server_url", it)
+                        secureStore.clearSession()
+                        deviceToken.value = null
+                        selectedProfile.value = null
+                        profiles.clear()
+                        connected.value = false
+                        signedIn.value = false
+                    },
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text("Server URL") },
                     supportingText = { Text("LAN testing: http://192.168.1.20:8080") },
@@ -170,7 +212,7 @@ private fun LydPhoneSyncApp() {
                         OutlinedButton(onClick = { authMode.value = "register" }) { Text("Register") }
                     }
                     OutlinedTextField(value = email.value, onValueChange = { email.value = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Email") }, singleLine = true)
-                    OutlinedTextField(value = password.value, onValueChange = { password.value = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Password (12+ characters)") }, singleLine = true)
+                    OutlinedTextField(value = password.value, onValueChange = { password.value = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Password (12+ characters)") }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
                     Button(
                         enabled = !busy.value && email.value.isNotBlank() && password.value.length >= 12,
                         onClick = {
@@ -189,6 +231,10 @@ private fun LydPhoneSyncApp() {
                                 val enrolled = JSONObject(request(base, "/api/v1/devices/enroll-account", "POST", enroll, accountToken))
                                 val token = enrolled.getString("device_token")
                                 deviceToken.value = token
+                                secureStore.put("server_url", base)
+                                secureStore.put("account_email", email.value.trim())
+                                secureStore.put("device_token", token)
+                                password.value = ""
                                 val list = JSONArray(request(base, "/api/v1/profiles", token = token))
                                 profiles.clear()
                                 for (i in 0 until list.length()) {
@@ -208,7 +254,11 @@ private fun LydPhoneSyncApp() {
                     profiles.forEach { profile ->
                         OutlinedButton(
                             modifier = Modifier.fillMaxWidth(),
-                            onClick = { selectedProfile.value = profile.id; status.value = "Selected profile: " + profile.name }
+                            onClick = {
+                                selectedProfile.value = profile.id
+                                secureStore.put("selected_profile", profile.id)
+                                status.value = "Selected profile: " + profile.name
+                            }
                         ) {
                             Text((if (selectedProfile.value == profile.id) "✓ " else "") + profile.name)
                         }
@@ -225,6 +275,7 @@ private fun LydPhoneSyncApp() {
                                 val profile = SyncProfile(created.getString("id"), created.getString("name"))
                                 profiles.add(0, profile)
                                 selectedProfile.value = profile.id
+                                secureStore.put("selected_profile", profile.id)
                                 status.value = "Created and selected profile: " + profile.name
                             }
                         }
@@ -232,7 +283,16 @@ private fun LydPhoneSyncApp() {
                     if (selectedProfile.value != null) {
                         Text("Selected profile: " + (profiles.firstOrNull { it.id == selectedProfile.value }?.name ?: "Unknown"))
                     }
-                    Text("This build connects accounts and profiles. Backup collectors and automatic sync are not enabled yet.", style = MaterialTheme.typography.bodySmall)
+                    Text("Your session token, email and server address are encrypted in app-private storage. Your password is not saved.", style = MaterialTheme.typography.bodySmall)
+                    OutlinedButton(onClick = {
+                        secureStore.clearSession()
+                        deviceToken.value = null
+                        selectedProfile.value = null
+                        profiles.clear()
+                        signedIn.value = false
+                        status.value = "Signed out. Your saved session token was cleared."
+                    }) { Text("Log out") }
+                    Text("Backup collectors and automatic sync are not enabled yet.", style = MaterialTheme.typography.bodySmall)
                 }
 
                 Text("Status: " + status.value, style = MaterialTheme.typography.bodyMedium)
