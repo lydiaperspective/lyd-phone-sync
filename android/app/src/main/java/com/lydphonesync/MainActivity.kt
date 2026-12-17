@@ -456,8 +456,8 @@ private fun LydPhoneSyncApp() {
                                     selectedProfile.value = null
                                     profiles.clear()
                                     signedIn.value = false
-                                    connected.value = false
-                                    status.value = "Signed out. Enter the server URL and log in again."
+                                    connected.value = true
+                                    status.value = "Signed out. Log in or register to connect this phone again."
                                 })
                             }
                         }
