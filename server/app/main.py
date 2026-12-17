@@ -64,6 +64,12 @@ def login_account(payload: AccountCredentials, db: Session = Depends(get_db)):
         raise HTTPException(status_code=401, detail="Email or password is incorrect")
     return issue_account_session(user, db)
 
+@app.post("/api/v1/account/logout", status_code=204)
+def logout_account(user: User = Depends(require_account), db: Session = Depends(get_db)):
+    user.account_token_hash = None
+    db.commit()
+    return Response(status_code=204)
+
 @app.post("/api/v1/devices/enroll-account", response_model=EnrollResponse)
 def enroll_account_device(payload: AccountEnrollRequest, user: User = Depends(require_account), db: Session = Depends(get_db)):
     name = payload.device_name.strip()
