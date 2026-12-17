@@ -211,6 +211,9 @@ private fun LydPhoneSyncApp() {
     val contactsGranted = remember {
         mutableStateOf(context.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED)
     }
+    val calendarGranted = remember {
+        mutableStateOf(context.checkSelfPermission(Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED)
+    }
     val powerManager = remember { context.getSystemService(Context.POWER_SERVICE) as PowerManager }
     val batteryExempt = remember { mutableStateOf(powerManager.isIgnoringBatteryOptimizations(context.packageName)) }
     val contactCount = remember { mutableStateOf<Int?>(null) }
@@ -221,6 +224,7 @@ private fun LydPhoneSyncApp() {
     val recoveryConfirmed = remember { mutableStateOf(secureStore.get("recovery_confirmed") == "yes") }
     val contactsSyncEnabled = remember { mutableStateOf(secureStore.get("sync_contacts") == "yes") }
     val appInventorySyncEnabled = remember { mutableStateOf(secureStore.get("sync_app_inventory") == "yes") }
+    val calendarSyncEnabled = remember { mutableStateOf(secureStore.get("sync_calendars") == "yes") }
     val autoSyncEnabled = remember { mutableStateOf(secureStore.get("auto_sync") == "yes") }
     val wifiOnly = remember { mutableStateOf(secureStore.get("sync_wifi_only") == "yes") }
     val chargingOnly = remember { mutableStateOf(secureStore.get("sync_charging_only") == "yes") }
@@ -242,9 +246,11 @@ private fun LydPhoneSyncApp() {
                 WorkInfo.State.SUCCEEDED -> {
                     val count = info.outputData.getInt("contacts_count", -1)
                     val apps = info.outputData.getInt("apps_count", -1)
+                    val calendars = info.outputData.getInt("calendar_count", -1)
                     val parts = buildList {
                         if (count >= 0) add("$count contacts")
                         if (apps >= 0) add("$apps installed apps")
+                        if (calendars >= 0) add("$calendars calendar events")
                     }
                     "Sync completed successfully" + if (parts.isNotEmpty()) " (" + parts.joinToString(", ") + ")." else "."
                 }
@@ -260,6 +266,7 @@ private fun LydPhoneSyncApp() {
         val lifecycleObserver = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 contactsGranted.value = context.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
+                calendarGranted.value = context.checkSelfPermission(Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
                 batteryExempt.value = powerManager.isIgnoringBatteryOptimizations(context.packageName)
             }
         }
@@ -291,8 +298,9 @@ private fun LydPhoneSyncApp() {
     fun queueManualSync() {
         require(signedIn.value) { "Log in before syncing" }
         require(selectedProfile.value != null) { "Select a sync profile first" }
-        require(contactsSyncEnabled.value || appInventorySyncEnabled.value) { "Enable at least one data category in Settings" }
+        require(contactsSyncEnabled.value || appInventorySyncEnabled.value || calendarSyncEnabled.value) { "Enable at least one data category in Settings" }
         require(!contactsSyncEnabled.value || contactsGranted.value) { "Allow Contacts access first" }
+        require(!calendarSyncEnabled.value || calendarGranted.value) { "Allow Calendar access first" }
         require(recoveryConfirmed.value && secureStore.get("backup_data_key") != null) {
             "Create and save your recovery kit before the first backup"
         }
@@ -300,15 +308,16 @@ private fun LydPhoneSyncApp() {
             .setConstraints(syncConstraints())
             .build()
         workManager.enqueueUniqueWork("lyd-manual-contacts-sync", androidx.work.ExistingWorkPolicy.KEEP, work)
-        status.value = "Contacts backup queued. It will upload encrypted data when network constraints are met."
+        status.value = "Encrypted backup queued. It will upload enabled categories when network constraints are met."
     }
 
     fun updatePeriodicSync() {
         secureStore.put("auto_sync", if (autoSyncEnabled.value) "yes" else "no")
         workManager.cancelUniqueWork("lyd-contacts-periodic-sync")
         if (autoSyncEnabled.value && signedIn.value && selectedProfile.value != null &&
-            (contactsSyncEnabled.value || appInventorySyncEnabled.value) && recoveryConfirmed.value &&
-            (!contactsSyncEnabled.value || contactsGranted.value)) {
+            (contactsSyncEnabled.value || appInventorySyncEnabled.value || calendarSyncEnabled.value) && recoveryConfirmed.value &&
+            (!contactsSyncEnabled.value || contactsGranted.value) &&
+            (!calendarSyncEnabled.value || calendarGranted.value)) {
             val work = PeriodicWorkRequestBuilder<ContactsSyncWorker>(autoIntervalHours.value, TimeUnit.HOURS)
                 .setConstraints(syncConstraints())
                 .addTag("lyd-periodic-sync")
@@ -338,6 +347,13 @@ private fun LydPhoneSyncApp() {
         contactsGranted.value = granted
         updatePeriodicSync()
         status.value = if (granted) "Contacts access allowed." else "Contacts access not granted. You can allow it later in Android settings."
+    }
+    val calendarPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        calendarGranted.value = granted
+        updatePeriodicSync()
+        status.value = if (granted) "Calendar access allowed." else "Calendar access not granted. Calendar sync remains paused."
     }
     val localExportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/octet-stream")
@@ -451,7 +467,7 @@ private fun LydPhoneSyncApp() {
                 Text("Lyd Phone Sync", style = MaterialTheme.typography.headlineMedium)
                 Text("Connect this phone to your private backup server.")
 
-                if (!contactsGranted.value || (signedIn.value && settingsScreen.value)) {
+                if (!contactsGranted.value || !calendarGranted.value || (signedIn.value && settingsScreen.value)) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     color = MaterialTheme.colorScheme.surfaceVariant,
@@ -481,6 +497,18 @@ private fun LydPhoneSyncApp() {
                                 OutlinedButton(onClick = {
                                     contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
                                 }) { Text("Allow") }
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Calendar access")
+                                Text(if (calendarGranted.value) "Allowed" else "Not allowed", style = MaterialTheme.typography.bodySmall)
+                            }
+                            if (!calendarGranted.value) {
+                                OutlinedButton(onClick = { calendarPermissionLauncher.launch(Manifest.permission.READ_CALENDAR) }) { Text("Allow") }
                             }
                         }
                         Row(
@@ -661,6 +689,19 @@ private fun LydPhoneSyncApp() {
 
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Column(modifier = Modifier.weight(1f)) {
+                            Text("Calendars")
+                            Text("Back up event titles, times, locations and recurrence rules. Read-only; events are not changed on this phone.", style = MaterialTheme.typography.bodySmall)
+                        }
+                        Switch(checked = calendarSyncEnabled.value, onCheckedChange = {
+                            calendarSyncEnabled.value = it
+                            secureStore.put("sync_calendars", if (it) "yes" else "no")
+                            if (it && !calendarGranted.value) calendarPermissionLauncher.launch(Manifest.permission.READ_CALENDAR)
+                            updatePeriodicSync()
+                        })
+                    }
+
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text("Automatic background sync")
                             Text("Back up enabled categories on a schedule.", style = MaterialTheme.typography.bodySmall)
                         }
@@ -731,9 +772,9 @@ private fun LydPhoneSyncApp() {
                             modifier = Modifier.fillMaxWidth().padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text("Enabled sync categories: " + listOfNotNull(if (contactsSyncEnabled.value) "Contacts" else null, if (appInventorySyncEnabled.value) "Installed apps" else null).ifEmpty { listOf("None") }.joinToString(", "), style = MaterialTheme.typography.bodySmall)
+                            Text("Enabled sync categories: " + listOfNotNull(if (contactsSyncEnabled.value) "Contacts" else null, if (appInventorySyncEnabled.value) "Installed apps" else null, if (calendarSyncEnabled.value) "Calendars" else null).ifEmpty { listOf("None") }.joinToString(", "), style = MaterialTheme.typography.bodySmall)
                             TextButton(onClick = { settingsScreen.value = true }) { Text("Manage sync categories in Settings") }
-                            Text("SMS and call history are not available in this build. Photos are intentionally handled by Immich.", style = MaterialTheme.typography.bodySmall)
+                            Text("SMS and call history are not available in this build. Photos are intentionally handled by Immich. Calendar sync currently backs up encrypted event snapshots; CalDAV interoperability is a separate opt-in mode planned next.", style = MaterialTheme.typography.bodySmall)
                             if (contactCount.value != null) Text("Contacts found in last scan: " + contactCount.value.toString())
                             Button(enabled = !busy.value && contactsGranted.value, onClick = {
                                 runTask {
