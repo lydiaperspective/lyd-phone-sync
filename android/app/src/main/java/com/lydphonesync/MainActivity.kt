@@ -786,8 +786,8 @@ private fun LydPhoneSyncApp() {
                     if (selectedProfile.value != null) {
                         Text("Selected profile: " + (profiles.firstOrNull { it.id == selectedProfile.value }?.name ?: "Unknown"))
                     }
-                    }
                     Text("Your session token, email and server address are encrypted in app-private storage. Your password is not saved.", style = MaterialTheme.typography.bodySmall)
+                    }
                 }
 
                 Text("Status: " + status.value, style = MaterialTheme.typography.bodyMedium)
