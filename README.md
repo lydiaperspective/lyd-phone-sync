@@ -10,7 +10,7 @@ The Compose stack contains the API and PostgreSQL database, their private networ
 
 1. Copy `.env.example` to `.env`.
 2. Generate two different URL-safe secrets with `openssl rand -hex 32`; set one as `POSTGRES_PASSWORD` and copy that same value into the password portion of `DATABASE_URL`. Use the other as `ENROLLMENT_TOKEN`.
-3. Keep `API_BIND_ADDRESS=0.0.0.0` to allow devices on your LAN to reach the server. If you want localhost-only access, set it to `127.0.0.1`.
+3. The API is published as `8080:8080` on all host network interfaces, so devices on your LAN can connect using the server's LAN IP. This is not limited to Tailscale or localhost.
 4. Start the complete server stack from the repository root:
 
    ```sh
