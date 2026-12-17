@@ -29,6 +29,21 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Switch
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.work.Constraints
+import androidx.work.Data
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import java.util.Base64
+import java.util.concurrent.TimeUnit
+import javax.crypto.spec.SecretKeySpec
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateListOf
@@ -113,6 +128,68 @@ private fun LydPhoneSyncApp() {
     val powerManager = remember { context.getSystemService(Context.POWER_SERVICE) as PowerManager }
     val batteryExempt = remember { mutableStateOf(powerManager.isIgnoringBatteryOptimizations(context.packageName)) }
     val contactCount = remember { mutableStateOf<Int?>(null) }
+    val settingsExpanded = remember { mutableStateOf(false) }
+    val recoveryDialog = remember { mutableStateOf<Pair<String, String>?>(null) }
+    val recoveryConfirmed = remember { mutableStateOf(secureStore.get("recovery_confirmed") == "yes") }
+    val contactsSyncEnabled = remember { mutableStateOf(secureStore.get("sync_contacts") != "no") }
+    val appsSyncEnabled = remember { mutableStateOf(false) }
+    val autoSyncEnabled = remember { mutableStateOf(secureStore.get("auto_sync") == "yes") }
+    val wifiOnly = remember { mutableStateOf(secureStore.get("sync_wifi_only") == "yes") }
+    val chargingOnly = remember { mutableStateOf(secureStore.get("sync_charging_only") == "yes") }
+    val autoIntervalHours = remember { mutableStateOf(secureStore.get("sync_interval_hours")?.toLongOrNull() ?: 24L) }
+    val workManager = remember { WorkManager.getInstance(context.applicationContext) }
+
+    fun syncConstraints(): Constraints = Constraints.Builder()
+        .setRequiredNetworkType(if (wifiOnly.value) NetworkType.UNMETERED else NetworkType.CONNECTED)
+        .setRequiresCharging(chargingOnly.value)
+        .build()
+
+    fun syncInput(): Data = Data.Builder()
+        .putString("server_url", secureStore.get("server_url"))
+        .putString("device_token", secureStore.get("device_token"))
+        .putString("profile_id", selectedProfile.value)
+        .build()
+
+    fun queueManualSync() {
+        require(signedIn.value) { "Log in before syncing" }
+        require(selectedProfile.value != null) { "Select a sync profile first" }
+        require(contactsSyncEnabled.value) { "Turn on Contacts in sync settings first" }
+        require(contactsGranted.value) { "Allow Contacts access first" }
+        require(recoveryConfirmed.value && secureStore.get("backup_data_key") != null) {
+            "Create and save your recovery kit before the first backup"
+        }
+        val work = OneTimeWorkRequestBuilder<ContactsSyncWorker>()
+            .setConstraints(syncConstraints())
+            .setInputData(syncInput())
+            .build()
+        workManager.enqueueUniqueWork("lyd-manual-contacts-sync", androidx.work.ExistingWorkPolicy.KEEP, work)
+        status.value = "Contacts backup queued. It will upload encrypted data when network constraints are met."
+    }
+
+    fun updatePeriodicSync() {
+        secureStore.put("auto_sync", if (autoSyncEnabled.value) "yes" else "no")
+        workManager.cancelUniqueWork("lyd-contacts-periodic-sync")
+        if (autoSyncEnabled.value && signedIn.value && selectedProfile.value != null &&
+            contactsSyncEnabled.value && recoveryConfirmed.value && contactsGranted.value) {
+            val work = PeriodicWorkRequestBuilder<ContactsSyncWorker>(autoIntervalHours.value, TimeUnit.HOURS)
+                .setConstraints(syncConstraints())
+                .setInputData(syncInput())
+                .build()
+            workManager.enqueueUniquePeriodicWork(
+                "lyd-contacts-periodic-sync", ExistingPeriodicWorkPolicy.UPDATE, work
+            )
+        }
+    }
+
+    fun createRecoveryKit() {
+        val encoded = secureStore.get("backup_data_key") ?: Base64.getEncoder().encodeToString(
+            BackupCrypto.generateDataKey().encoded
+        ).also { secureStore.put("backup_data_key", it) }
+        val key = SecretKeySpec(Base64.getDecoder().decode(encoded), "AES")
+        val code = BackupCrypto.generateRecoveryCode()
+        val bundle = BackupCrypto.createRecoveryBundle(key, code)
+        recoveryDialog.value = code to bundle
+    }
 
     val contactsPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -257,6 +334,7 @@ private fun LydPhoneSyncApp() {
                     }
                 }
 
+                if (!signedIn.value) {
                 OutlinedTextField(
                     value = serverUrl.value,
                     onValueChange = {
@@ -362,7 +440,30 @@ private fun LydPhoneSyncApp() {
                     ) { Text(if (authMode.value == "register") "Create account" else "Log in and connect phone") }
                 }
 
+                }
+
                 if (signedIn.value) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Your backups", style = MaterialTheme.typography.titleLarge)
+                        androidx.compose.material3.Box {
+                            OutlinedButton(onClick = { settingsExpanded.value = true }) { Text("Settings ⚙") }
+                            DropdownMenu(expanded = settingsExpanded.value, onDismissRequest = { settingsExpanded.value = false }) {
+                                DropdownMenuItem(text = { Text("Settings and sync options") }, onClick = { settingsExpanded.value = false; status.value = "Sync options are shown below." })
+                                DropdownMenuItem(text = { Text("Log out") }, onClick = {
+                                    settingsExpanded.value = false
+                                    workManager.cancelUniqueWork("lyd-contacts-periodic-sync")
+                                    workManager.cancelUniqueWork("lyd-manual-contacts-sync")
+                                    secureStore.clearSession()
+                                    deviceToken.value = null
+                                    selectedProfile.value = null
+                                    profiles.clear()
+                                    signedIn.value = false
+                                    connected.value = false
+                                    status.value = "Signed out. Enter the server URL and log in again."
+                                })
+                            }
+                        }
+                    }
                     Text("Sync profile for this phone", style = MaterialTheme.typography.titleLarge)
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
@@ -373,33 +474,43 @@ private fun LydPhoneSyncApp() {
                             modifier = Modifier.fillMaxWidth().padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text("Contacts", style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                "First data type in development. Scan your address book locally to verify access. Contact details stay on this phone; encrypted backup upload is not enabled yet.",
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                            if (contactCount.value != null) {
-                                Text("Contacts found: " + contactCount.value.toString())
-                            }
-                            Button(
-                                enabled = !busy.value && contactsGranted.value,
-                                onClick = {
-                                    runTask {
-                                        val count = withContext(Dispatchers.IO) {
-                                            context.contentResolver.query(
-                                                ContactsContract.Contacts.CONTENT_URI,
-                                                arrayOf(ContactsContract.Contacts._ID),
-                                                null,
-                                                null,
-                                                null
-                                            )?.use { cursor -> cursor.count } ?: 0
-                                        }
-                                        contactCount.value = count
-                                        status.value = "Local contacts scan complete. Nothing was uploaded."
-                                    }
+                            Text("Data categories", style = MaterialTheme.typography.titleMedium)
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Contacts")
+                                    Text("Names and phone numbers are encrypted on this phone before upload.", style = MaterialTheme.typography.bodySmall)
                                 }
-                            ) { Text(if (contactsGranted.value) "Scan contacts on this phone" else "Allow Contacts access above first") }
-                            Text("Other categories planned: installed-app inventory. SMS and call history require separate Android-role and distribution-policy review. Photos remain with Immich.", style = MaterialTheme.typography.bodySmall)
+                                Switch(checked = contactsSyncEnabled.value, onCheckedChange = {
+                                    contactsSyncEnabled.value = it
+                                    secureStore.put("sync_contacts", if (it) "yes" else "no")
+                                    updatePeriodicSync()
+                                })
+                            }
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Installed apps")
+                                    Text("Inventory sync is not implemented yet.", style = MaterialTheme.typography.bodySmall)
+                                }
+                                Switch(checked = false, onCheckedChange = {}, enabled = false)
+                            }
+                            Text("SMS and call history are not available in this build. Photos are intentionally handled by Immich.", style = MaterialTheme.typography.bodySmall)
+                            if (contactCount.value != null) Text("Contacts found in last scan: " + contactCount.value.toString())
+                            Button(enabled = !busy.value && contactsGranted.value, onClick = {
+                                runTask {
+                                    val count = withContext(Dispatchers.IO) {
+                                        context.contentResolver.query(
+                                            ContactsContract.Contacts.CONTENT_URI,
+                                            arrayOf(ContactsContract.Contacts._ID), null, null, null
+                                        )?.use { cursor -> cursor.count } ?: 0
+                                    }
+                                    contactCount.value = count
+                                    status.value = "Local contacts scan complete."
+                                }
+                            }) { Text("Scan contacts") }
+                            Button(enabled = !busy.value && contactsSyncEnabled.value, onClick = {
+                                try { queueManualSync() } catch (e: Exception) { status.value = e.message ?: "Unable to queue sync" }
+                            }) { Text("Sync now") }
+                            Text("The first backup requires a recovery kit. Keep the recovery code and bundle separately; neither is sent to the server.", style = MaterialTheme.typography.bodySmall)
                         }
                     }
                     if (profiles.isEmpty()) Text("No profiles yet. Create one below.")
@@ -436,18 +547,87 @@ private fun LydPhoneSyncApp() {
                         Text("Selected profile: " + (profiles.firstOrNull { it.id == selectedProfile.value }?.name ?: "Unknown"))
                     }
                     Text("Your session token, email and server address are encrypted in app-private storage. Your password is not saved.", style = MaterialTheme.typography.bodySmall)
-                    OutlinedButton(onClick = {
-                        secureStore.clearSession()
-                        deviceToken.value = null
-                        selectedProfile.value = null
-                        profiles.clear()
-                        signedIn.value = false
-                        status.value = "Signed out. Your saved session token was cleared."
-                    }) { Text("Log out") }
-                    Text("Automatic background sync is not enabled yet.", style = MaterialTheme.typography.bodySmall)
+                    Text("Your session token, email and server address are encrypted in app-private storage. Your password is not saved.", style = MaterialTheme.typography.bodySmall)
+                    Text("Sync settings", style = MaterialTheme.typography.titleMedium)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Automatic background sync")
+                            Text("Back up enabled categories on a schedule.", style = MaterialTheme.typography.bodySmall)
+                        }
+                        Switch(checked = autoSyncEnabled.value, onCheckedChange = {
+                            autoSyncEnabled.value = it
+                            updatePeriodicSync()
+                            status.value = if (it) "Automatic sync enabled." else "Automatic sync paused."
+                        })
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Wi-Fi only")
+                            Text("Avoid metered mobile data.", style = MaterialTheme.typography.bodySmall)
+                        }
+                        Switch(checked = wifiOnly.value, onCheckedChange = {
+                            wifiOnly.value = it
+                            secureStore.put("sync_wifi_only", if (it) "yes" else "no")
+                            updatePeriodicSync()
+                        })
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Only while charging")
+                            Text("Wait until the phone is plugged in.", style = MaterialTheme.typography.bodySmall)
+                        }
+                        Switch(checked = chargingOnly.value, onCheckedChange = {
+                            chargingOnly.value = it
+                            secureStore.put("sync_charging_only", if (it) "yes" else "no")
+                            updatePeriodicSync()
+                        })
+                    }
+                    Text("Background interval")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(6L, 12L, 24L).forEach { hours ->
+                            OutlinedButton(onClick = {
+                                autoIntervalHours.value = hours
+                                secureStore.put("sync_interval_hours", hours.toString())
+                                updatePeriodicSync()
+                            }) { Text((if (autoIntervalHours.value == hours) "✓ " else "") + "${hours}h") }
+                        }
+                    }
+                    if (!recoveryConfirmed.value) {
+                        OutlinedButton(onClick = { createRecoveryKit() }) { Text("Create recovery kit") }
+                    } else {
+                        Text("Recovery kit marked as saved.", style = MaterialTheme.typography.bodySmall)
+                    }
                 }
 
                 Text("Status: " + status.value, style = MaterialTheme.typography.bodyMedium)
+                recoveryDialog.value?.let { (code, bundle) ->
+                    AlertDialog(
+                        onDismissRequest = { recoveryDialog.value = null },
+                        title = { Text("Save your recovery kit") },
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("Save these separately. The code and bundle are required to recover your encrypted backups after reinstalling or changing phones.")
+                                Text("Recovery code", style = MaterialTheme.typography.titleSmall)
+                                Text(code, style = MaterialTheme.typography.bodySmall)
+                                Text("Recovery bundle", style = MaterialTheme.typography.titleSmall)
+                                Text(bundle, style = MaterialTheme.typography.bodySmall)
+                                Text("Keep both private. Do not send either to the server.", style = MaterialTheme.typography.bodySmall)
+                            }
+                        },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                recoveryConfirmed.value = true
+                                secureStore.put("recovery_confirmed", "yes")
+                                recoveryDialog.value = null
+                                updatePeriodicSync()
+                                status.value = "Recovery kit confirmed. Encrypted contacts backup is ready."
+                            }) { Text("I've saved both") }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { recoveryDialog.value = null }) { Text("Not yet") }
+                        }
+                    )
+                }
             }
         }
     }
