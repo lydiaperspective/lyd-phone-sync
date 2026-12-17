@@ -1,6 +1,8 @@
 package com.lydphonesync
 
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.provider.ContactsContract
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
@@ -23,23 +25,44 @@ class ContactsSyncWorker(appContext: Context, params: WorkerParameters) : Corout
             val profile = store.get("selected_profile") ?: return@withContext Result.failure()
             val encodedKey = store.get("backup_data_key") ?: return@withContext Result.failure()
             val key = SecretKeySpec(Base64.getDecoder().decode(encodedKey), "AES")
-            setProgress(workDataOf("stage" to "Reading contacts on this device…"))
-            val payload = collectContacts()
-            val contactCount = JSONObject(payload).optJSONArray("contacts")?.length() ?: 0
-            val list = request(server, "/api/v1/profiles/$profile/backups", "GET", token)
-            val records = JSONArray(list)
-            var nextVersion = 1
-            for (i in 0 until records.length()) {
-                val item = records.getJSONObject(i)
-                if (item.optString("category") == "contacts") {
-                    nextVersion = maxOf(nextVersion, item.optInt("version", 0) + 1)
+            val syncContacts = store.get("sync_contacts") == "yes"
+            val syncApps = store.get("sync_app_inventory") == "yes"
+            if (!syncContacts && !syncApps) return@withContext Result.failure(workDataOf("error" to "No sync categories are enabled"))
+            var contactCount = -1
+            var appCount = -1
+            val existing = JSONArray(request(server, "/api/v1/profiles/$profile/backups", "GET", token))
+            fun nextVersion(category: String): Int {
+                var version = 1
+                for (i in 0 until existing.length()) {
+                    val item = existing.getJSONObject(i)
+                    if (item.optString("category") == category) version = maxOf(version, item.optInt("version", 0) + 1)
                 }
+                return version
             }
-            setProgress(workDataOf("stage" to "Encrypting contacts…"))
-            val encrypted = BackupCrypto.encrypt(payload.toByteArray(Charsets.UTF_8), key, "contacts", nextVersion)
-            setProgress(workDataOf("stage" to "Uploading encrypted contacts…"))
-            requestBytes(server, "/api/v1/profiles/$profile/backups/contacts", encrypted, token, nextVersion)
-            Result.success(workDataOf("contacts_count" to contactCount))
+            if (syncContacts) {
+                if (applicationContext.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+                    throw java.io.IOException("Contacts permission is not granted")
+                }
+                setProgress(workDataOf("stage" to "Reading contacts on this device…"))
+                val payload = collectContacts()
+                contactCount = JSONObject(payload).optJSONArray("contacts")?.length() ?: 0
+                val version = nextVersion("contacts")
+                setProgress(workDataOf("stage" to "Encrypting contacts…"))
+                val encrypted = BackupCrypto.encrypt(payload.toByteArray(Charsets.UTF_8), key, "contacts", version)
+                setProgress(workDataOf("stage" to "Uploading encrypted contacts…"))
+                requestBytes(server, "/api/v1/profiles/$profile/backups/contacts", encrypted, token, version)
+            }
+            if (syncApps) {
+                setProgress(workDataOf("stage" to "Reading installed app list…"))
+                val payload = collectInstalledApps()
+                appCount = JSONObject(payload).optJSONArray("apps")?.length() ?: 0
+                val version = nextVersion("app-inventory")
+                setProgress(workDataOf("stage" to "Encrypting installed app list…"))
+                val encrypted = BackupCrypto.encrypt(payload.toByteArray(Charsets.UTF_8), key, "app-inventory", version)
+                setProgress(workDataOf("stage" to "Uploading encrypted app list…"))
+                requestBytes(server, "/api/v1/profiles/$profile/backups/app-inventory", encrypted, token, version)
+            }
+            Result.success(workDataOf("contacts_count" to contactCount, "apps_count" to appCount))
         } catch (_: java.io.IOException) {
             setProgress(workDataOf("stage" to "Connection interrupted; waiting to retry…"))
             Result.retry()
@@ -77,6 +100,41 @@ class ContactsSyncWorker(appContext: Context, params: WorkerParameters) : Corout
             contacts.values.forEach(result::put)
         }
         return JSONObject().put("format", 1).put("contacts", result).toString()
+    }
+
+    private fun collectInstalledApps(): String {
+        val packageManager = applicationContext.packageManager
+        val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val matches = packageManager.queryIntentActivities(launcherIntent, 0)
+        val apps = JSONArray()
+        val seen = mutableSetOf<String>()
+        for (match in matches) {
+            val appInfo = match.activityInfo?.applicationInfo ?: continue
+            val packageId = appInfo.packageName ?: continue
+            if (packageId == applicationContext.packageName || !seen.add(packageId)) continue
+            val installSource = try {
+                if (android.os.Build.VERSION.SDK_INT >= 30) {
+                    packageManager.getInstallSourceInfo(packageId).installingPackageName
+                        ?: packageManager.getInstallSourceInfo(packageId).initiatingPackageName
+                } else {
+                    @Suppress("DEPRECATION")
+                    packageManager.getInstallerPackageName(packageId)
+                }
+            } catch (_: Exception) { null }
+            val sourceName = if (installSource == null) {
+                "Preinstalled or unknown"
+            } else {
+                try {
+                    packageManager.getApplicationLabel(packageManager.getApplicationInfo(installSource, 0)).toString()
+                } catch (_: Exception) { installSource }
+            }
+            apps.put(JSONObject()
+                .put("display_name", packageManager.getApplicationLabel(appInfo).toString())
+                .put("package_id", packageId)
+                .put("install_source_package", installSource ?: JSONObject.NULL)
+                .put("install_source_name", sourceName))
+        }
+        return JSONObject().put("format", 1).put("apps", apps).toString()
     }
 
     private fun request(base: String, path: String, method: String, token: String): String {
