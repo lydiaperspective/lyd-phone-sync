@@ -13,4 +13,8 @@ The Android app is the data collector and encryption endpoint. The API authentic
 
 Objects are stored under `<backup-root>/<profile-id>/<category>/<version>-<uuid>.blob`.
 
-Contacts and launcher-visible app inventory are the first planned collectors. SMS and call logs are not enabled pending Android role/permission and F-Droid policy review. Seedvault requires platform/ROM integration; ordinary app access is not assumed. Photos are out of scope because Immich handles them.
+Contacts, launcher-visible app inventory and Android calendar event definitions are supported collectors. Calendar access is optional and requires the Android `READ_CALENDAR` runtime permission. Calendar snapshots preserve recurrence rules and are encrypted client-side under the `calendar` category before upload. The collector is read-only and does not write to the Android Calendar Provider.
+
+CalDAV interoperability is a separate opt-in mode, not a transport for the encrypted Lyd snapshot. Standard CalDAV clients need server-readable iCalendar resources, so the interoperability service must use separate storage and credentials, be clearly marked as not end-to-end encrypted, and never silently mirror plaintext calendar data into the encrypted backup store. The first encrypted-calendar milestone does not yet provide CalDAV endpoints, calendar restore, conflict resolution, or browser-side calendar decryption.
+
+SMS and call logs are not enabled pending Android role/permission and F-Droid policy review. Seedvault requires platform/ROM integration; ordinary app access is not assumed. Photos are out of scope because Immich handles them.
