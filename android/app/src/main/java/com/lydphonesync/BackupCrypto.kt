@@ -1,7 +1,5 @@
 package com.lydphonesync
 
-import org.json.JSONObject
-import java.nio.ByteBuffer
 import java.nio.charset.StandardCharsets
 import java.security.SecureRandom
 import java.util.Base64
@@ -61,7 +59,11 @@ object BackupCrypto {
         return cipher.doFinal(ciphertext)
     }
 
-    /** JSON recovery bundle. It contains a wrapped data key, never the plaintext key. */
+    /**
+     * Portable recovery bundle format:
+     * lyd-recovery-v1.<iterations>.<salt>.<nonce>.<wrapped-key>
+     * Base64url fields contain no dots, so this is safe to parse without Android JSON APIs.
+     */
     fun createRecoveryBundle(dataKey: SecretKey, recoveryCode: String): String {
         validateRecoveryCode(recoveryCode)
         val salt = ByteArray(SALT_BYTES).also(random::nextBytes)
@@ -71,27 +73,27 @@ object BackupCrypto {
         cipher.init(Cipher.ENCRYPT_MODE, wrappingKey, GCMParameterSpec(GCM_TAG_BITS, nonce))
         cipher.updateAAD(recoveryAad())
         val wrappedKey = cipher.doFinal(dataKey.encoded)
-        return JSONObject()
-            .put("format", FORMAT_VERSION)
-            .put("kdf", "PBKDF2-HMAC-SHA256")
-            .put("iterations", KDF_ITERATIONS)
-            .put("salt", encoder.encodeToString(salt))
-            .put("nonce", encoder.encodeToString(nonce))
-            .put("wrapped_key", encoder.encodeToString(wrappedKey))
-            .toString()
+        return listOf(
+            "lyd-recovery-v1",
+            KDF_ITERATIONS.toString(),
+            encoder.encodeToString(salt),
+            encoder.encodeToString(nonce),
+            encoder.encodeToString(wrappedKey)
+        ).joinToString(".")
     }
 
-    fun restoreDataKey(bundleJson: String, recoveryCode: String): SecretKey {
+    fun restoreDataKey(bundleText: String, recoveryCode: String): SecretKey {
         validateRecoveryCode(recoveryCode)
-        val bundle = JSONObject(bundleJson)
-        require(bundle.getInt("format") == FORMAT_VERSION) { "Unsupported recovery bundle format" }
-        require(bundle.getString("kdf") == "PBKDF2-HMAC-SHA256") { "Unsupported recovery key derivation" }
-        val iterations = bundle.getInt("iterations")
+        val fields = bundleText.split(".")
+        require(fields.size == 5 && fields[0] == "lyd-recovery-v1") { "Unsupported recovery bundle format" }
+        val iterations = fields[1].toIntOrNull() ?: throw IllegalArgumentException("Invalid recovery KDF work factor")
         require(iterations in 100_000..2_000_000) { "Invalid recovery KDF work factor" }
-        val salt = decoder.decode(bundle.getString("salt"))
-        val nonce = decoder.decode(bundle.getString("nonce"))
-        val wrappedKey = decoder.decode(bundle.getString("wrapped_key"))
-        require(salt.size == SALT_BYTES && nonce.size == NONCE_BYTES) { "Invalid recovery bundle parameters" }
+        val salt = decoder.decode(fields[2])
+        val nonce = decoder.decode(fields[3])
+        val wrappedKey = decoder.decode(fields[4])
+        require(salt.size == SALT_BYTES && nonce.size == NONCE_BYTES && wrappedKey.size == 48) {
+            "Invalid recovery bundle parameters"
+        }
         val wrappingKey = deriveWrappingKey(recoveryCode, salt, iterations)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, wrappingKey, GCMParameterSpec(GCM_TAG_BITS, nonce))
