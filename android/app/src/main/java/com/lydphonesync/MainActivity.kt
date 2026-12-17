@@ -27,6 +27,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.OutlinedButton
@@ -44,10 +45,15 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import androidx.work.WorkInfo
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.Observer
 import java.util.Base64
 import java.util.concurrent.TimeUnit
 import javax.crypto.spec.SecretKeySpec
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -190,6 +196,8 @@ private fun LydPhoneSyncApp() {
     val password = remember { mutableStateOf("") }
     val profileName = remember { mutableStateOf("Personal") }
     val status = remember { mutableStateOf("Not connected") }
+    val syncStatus = remember { mutableStateOf("Not synced yet") }
+    val syncRunning = remember { mutableStateOf(false) }
     val busy = remember { mutableStateOf(false) }
     val connected = remember { mutableStateOf(false) }
     val signedIn = remember { mutableStateOf(false) }
@@ -215,6 +223,46 @@ private fun LydPhoneSyncApp() {
     val chargingOnly = remember { mutableStateOf(secureStore.get("sync_charging_only") == "yes") }
     val autoIntervalHours = remember { mutableStateOf(secureStore.get("sync_interval_hours")?.toLongOrNull() ?: 24L) }
     val workManager = remember { WorkManager.getInstance(context.applicationContext) }
+
+    DisposableEffect(workManager, context) {
+        val syncObserver = Observer<List<WorkInfo>> { infos ->
+            val info = infos.firstOrNull() ?: return@Observer
+            syncRunning.value = info.state == WorkInfo.State.RUNNING
+            syncStatus.value = when (info.state) {
+                WorkInfo.State.BLOCKED -> "Sync is waiting for another task to finish."
+                WorkInfo.State.ENQUEUED -> if (info.tags.contains("lyd-periodic-sync")) {
+                    "Automatic contacts sync is scheduled and waiting for its conditions."
+                } else {
+                    "Contacts sync queued; waiting for network and battery conditions."
+                }
+                WorkInfo.State.RUNNING -> info.progress.getString("stage") ?: "Syncing contacts securely…"
+                WorkInfo.State.SUCCEEDED -> {
+                    val count = info.outputData.getInt("contacts_count", -1)
+                    if (count >= 0) "Contacts sync completed successfully ($count contacts)." else "Contacts sync completed successfully."
+                }
+                WorkInfo.State.FAILED -> "Contacts sync failed: " +
+                    (info.outputData.getString("error") ?: "Please check your connection and try again.")
+                WorkInfo.State.CANCELLED -> "Contacts sync was cancelled."
+            }
+        }
+        val manualWork = workManager.getWorkInfosForUniqueWorkLiveData("lyd-manual-contacts-sync")
+        val periodicWork = workManager.getWorkInfosForUniqueWorkLiveData("lyd-contacts-periodic-sync")
+        manualWork.observeForever(syncObserver)
+        periodicWork.observeForever(syncObserver)
+        val lifecycleObserver = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                contactsGranted.value = context.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
+                batteryExempt.value = powerManager.isIgnoringBatteryOptimizations(context.packageName)
+            }
+        }
+        val activity = context as? ComponentActivity
+        activity?.lifecycle?.addObserver(lifecycleObserver)
+        onDispose {
+            manualWork.removeObserver(syncObserver)
+            periodicWork.removeObserver(syncObserver)
+            activity?.lifecycle?.removeObserver(lifecycleObserver)
+        }
+    }
 
     fun runTask(task: suspend () -> Unit) {
         if (busy.value) return
@@ -254,6 +302,7 @@ private fun LydPhoneSyncApp() {
             contactsSyncEnabled.value && recoveryConfirmed.value && contactsGranted.value) {
             val work = PeriodicWorkRequestBuilder<ContactsSyncWorker>(autoIntervalHours.value, TimeUnit.HOURS)
                 .setConstraints(syncConstraints())
+                .addTag("lyd-periodic-sync")
                 .build()
             workManager.enqueueUniquePeriodicWork(
                 "lyd-contacts-periodic-sync", ExistingPeriodicWorkPolicy.UPDATE, work
@@ -393,6 +442,7 @@ private fun LydPhoneSyncApp() {
                 Text("Lyd Phone Sync", style = MaterialTheme.typography.headlineMedium)
                 Text("Connect this phone to your private backup server.")
 
+                if (!contactsGranted.value) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     color = MaterialTheme.colorScheme.surfaceVariant,
@@ -454,6 +504,7 @@ private fun LydPhoneSyncApp() {
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
+                }
                 }
 
                 if (!signedIn.value) {
@@ -644,6 +695,8 @@ private fun LydPhoneSyncApp() {
                             Button(enabled = !busy.value && contactsSyncEnabled.value, onClick = {
                                 try { queueManualSync() } catch (e: Exception) { status.value = e.message ?: "Unable to queue sync" }
                             }) { Text("Sync now") }
+                            if (syncRunning.value) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            Text("Sync: " + syncStatus.value, style = MaterialTheme.typography.bodyMedium)
                             Text("The first backup requires a recovery kit. Keep the recovery code and bundle separately; neither is sent to the server.", style = MaterialTheme.typography.bodySmall)
                         }
                     }
