@@ -21,6 +21,6 @@ This is an initial development scaffold, not a security-audited production backu
 
 GitHub Actions builds the Android **debug APK** when Android source changes are pushed to `main`, or when the workflow is started manually from the Actions tab.
 
-The workflow publishes a rolling prerelease named **Development build (latest)** with tag `dev-latest`. Download `lyd-phone-sync-debug.apk` from the repository's [Releases](https://github.com/lydiaperspective/lyd-phone-sync/releases) page. Each workflow run also keeps the APK as a downloadable Actions artifact for 14 days.
+The workflow publishes a separate prerelease for each run, named **Development build #N** with a unique `dev-N` tag. Download `lyd-phone-sync-debug.apk` from the repository's [Releases](https://github.com/lydiaperspective/lyd-phone-sync/releases) page. Each workflow run also keeps the APK as a downloadable Actions artifact for 14 days.
 
 This is an unsigned-by-you debug build intended for development/testing, not an F-Droid-ready or production release. Android may require you to approve installation from the app/source you use to open the APK. The app is still an early starter and does not yet perform phone-data synchronization.
