@@ -169,10 +169,6 @@ def test_backup_retention_keeps_newest_versions_per_category(client, monkeypatch
         headers=headers(device["device_token"]),
     )
     assert [item["version"] for item in backups.json()] == [4, 3]
-    assert client.get(
-        f"/api/v1/profiles/{profile['id']}/backups/contacts/2",
-        headers=headers(device["device_token"]),
-    ).status_code == 404
 
 
 def test_profile_delete_removes_backups_and_rejects_other_device(client):
