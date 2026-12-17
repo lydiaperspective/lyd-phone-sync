@@ -184,10 +184,19 @@ async function decryptBackup(profile, backup) {
     const bytes = await getBackup(profile, backup);
     if (bytes.length < 32 || String.fromCharCode(...bytes.slice(0, 4)) !== "LYD1") throw new Error("Unknown or truncated encrypted backup format");
     const nonce = bytes.slice(4, 16), ciphertext = bytes.slice(16);
-    const plaintext = await crypto.subtle.decrypt(
-      { name: "AES-GCM", iv: nonce, additionalData: new TextEncoder().encode("lyd-phone-sync|payload|v1|contacts|"+backup.version), tagLength: 128 },
+    const decryptWithVersion = (version) => crypto.subtle.decrypt(
+      { name: "AES-GCM", iv: nonce, additionalData: new TextEncoder().encode("lyd-phone-sync|payload|v1|contacts|"+version), tagLength: 128 },
       recoveredKey, ciphertext
     );
+    let plaintext;
+    try {
+      plaintext = await decryptWithVersion(backup.version);
+    } catch (error) {
+      // Older app builds authenticated every contacts payload as version 1.
+      // Retain read compatibility while new builds bind AAD to the stored version.
+      if (backup.version === 1 || error.name !== "OperationError") throw error;
+      plaintext = await decryptWithVersion(1);
+    }
     const data = JSON.parse(new TextDecoder().decode(plaintext));
     if (data.format !== 1 || !Array.isArray(data.contacts)) throw new Error("Unsupported contacts backup data");
     currentContacts = data.contacts;
