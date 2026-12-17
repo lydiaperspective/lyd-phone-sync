@@ -103,6 +103,7 @@ private fun LydPhoneSyncApp() {
     val connected = remember { mutableStateOf(false) }
     val signedIn = remember { mutableStateOf(false) }
     val authMode = remember { mutableStateOf("login") }
+    val authFeedback = remember { mutableStateOf<String?>(null) }
     val profiles = remember { mutableStateListOf<SyncProfile>() }
     val selectedProfile = remember { mutableStateOf<String?>(null) }
     val deviceToken = remember { mutableStateOf(secureStore.get("device_token")) }
@@ -298,18 +299,39 @@ private fun LydPhoneSyncApp() {
                 }
 
                 if (connected.value && !signedIn.value) {
-                    Text("Account", style = MaterialTheme.typography.titleLarge)
+                    Text(if (authMode.value == "login") "Log in" else "Create your account", style = MaterialTheme.typography.titleLarge)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { authMode.value = "login" }) { Text("Log in") }
-                        OutlinedButton(onClick = { authMode.value = "register" }) { Text("Register") }
+                        if (authMode.value == "login") {
+                            Button(onClick = { authFeedback.value = null }) { Text("Log in") }
+                        } else {
+                            OutlinedButton(onClick = { authMode.value = "login"; authFeedback.value = null }) { Text("Log in") }
+                        }
+                        if (authMode.value == "register") {
+                            Button(onClick = { authFeedback.value = null }) { Text("Register") }
+                        } else {
+                            OutlinedButton(onClick = { authMode.value = "register"; authFeedback.value = null }) { Text("Register") }
+                        }
                     }
-                    OutlinedTextField(value = email.value, onValueChange = { email.value = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Email") }, singleLine = true)
-                    OutlinedTextField(value = password.value, onValueChange = { password.value = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Password (12+ characters)") }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
+                    Text(
+                        if (authMode.value == "login") "Sign in with your existing account to connect this phone."
+                        else "Create an account with your email address and a password of at least 12 characters.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    OutlinedTextField(value = email.value, onValueChange = { email.value = it; authFeedback.value = null }, modifier = Modifier.fillMaxWidth(), label = { Text("Email") }, singleLine = true)
+                    OutlinedTextField(value = password.value, onValueChange = { password.value = it; authFeedback.value = null }, modifier = Modifier.fillMaxWidth(), label = { Text("Password (12+ characters)") }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
+                    authFeedback.value?.let { message ->
+                        Text(
+                            message,
+                            color = if (message.endsWith("…")) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
                     Button(
                         enabled = !busy.value && email.value.isNotBlank() && password.value.length >= 12,
                         onClick = {
                             runTask {
                                 val base = normalizedUrl()
+                                authFeedback.value = if (authMode.value == "register") "Creating your account…" else "Signing in…"
                                 status.value = if (authMode.value == "register") "Creating account…" else "Signing in…"
                                 val endpoint = if (authMode.value == "register") "/api/v1/account/register" else "/api/v1/account/login"
                                 val auth = JSONObject().put("email", email.value.trim()).put("password", password.value)
@@ -334,7 +356,7 @@ private fun LydPhoneSyncApp() {
                                     profiles.add(SyncProfile(item.getString("id"), item.getString("name")))
                                 }
                                 signedIn.value = true
-                                status.value = "Signed in. Phone enrolled successfully."
+                                status.value = if (authMode.value == "register") "Account created successfully. This phone is connected." else "Signed in successfully. This phone is connected."
                             }
                         }
                     ) { Text(if (authMode.value == "register") "Create account" else "Log in and connect phone") }

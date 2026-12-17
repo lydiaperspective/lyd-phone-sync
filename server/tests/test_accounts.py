@@ -13,6 +13,7 @@ def test_account_register_login_and_enroll_phone(client):
 
     duplicate = client.post("/api/v1/account/register", json=credentials)
     assert duplicate.status_code == 409
+    assert "already registered" in duplicate.json()["detail"]
 
     login = client.post("/api/v1/account/login", json=credentials)
     assert login.status_code == 200
