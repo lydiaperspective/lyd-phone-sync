@@ -44,10 +44,31 @@ The server stores encrypted payload bytes and never receives the client encrypti
 
 This is an initial development scaffold, not a security-audited production backup system.
 
-## Android development APK
+## Android development builds and Obtainium
 
-GitHub Actions builds the Android **debug APK** for Android source changes on `main`, for pull requests, or when the workflow is started manually from the Actions tab.
+GitHub Actions runs Android unit tests and builds a debug APK for pull requests and Android source changes. On pushes to `main` (and manual workflow runs from `main`), it also builds a **signed release APK** using the dedicated development signing key and publishes it to one rolling GitHub prerelease:
 
-The workflow publishes a separate prerelease for each push/manual run, named **Development build #N** with a unique `dev-N` tag. Download `lyd-phone-sync-debug.apk` from the repository's [Releases](https://github.com/lydiaperspective/lyd-phone-sync/releases) page. Each workflow run also keeps the APK as a downloadable Actions artifact for 14 days.
+- Release tag: `dev` (updated to each successful main build)
+- Release asset: `lyd-phone-sync-dev.apk`
+- Application ID: `com.lydphonesync`
+- Version name: `0.2.0-dev.<run>.<attempt>`; version code increases on every workflow run.
 
-This is an unsigned-by-you debug build intended for development/testing, not an F-Droid-ready or production release. Android may require you to approve installation from the app/source you use to open the APK. Account and profile setup are available; phone-data collection and automatic backup sync are not enabled yet.
+The release is signed with the `lyd-slice-dev` alias. Configure these repository Actions secrets under **Settings → Secrets and variables → Actions**:
+
+- `ANDROID_SIGNING_KEYSTORE_BASE64`: base64-encoded JKS/keystore file
+- `ANDROID_SIGNING_STORE_PASSWORD`: keystore password
+- `ANDROID_SIGNING_KEY_PASSWORD`: password for the `lyd-slice-dev` key
+
+The keystore must contain the `lyd-slice-dev` alias. Keep the keystore and passwords private; never commit them to the repository. If the signing key is lost or replaced, Android/Obtainium will not accept future APKs as updates to installations signed with the old key.
+
+### Obtainium
+
+Add the GitHub repository as the app source in Obtainium:
+
+https://github.com/lydiaperspective/lyd-phone-sync
+
+Enable prereleases and, if Obtainium asks for an asset-name filter, match `lyd-phone-sync-dev.apk`. Obtainium should then track the rolling `dev` prerelease and detect each increasing APK version code.
+
+**Important when switching from debug builds:** an APK installed from the normal Android debug build is signed with Android's debug certificate, not the `lyd-slice-dev` key. Android will reject an in-place update across those signing certificates. Do not uninstall an existing test installation until its local app data and encryption/recovery keys are safely backed up; first test the signed Obtainium build on a spare device or after you have a verified migration plan.
+
+The signed development channel is separate from an F-Droid production release. F-Droid publication and its reproducible-build requirements remain a separate task.

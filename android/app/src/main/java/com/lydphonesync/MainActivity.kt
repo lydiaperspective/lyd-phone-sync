@@ -16,6 +16,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -215,6 +216,17 @@ private fun LydPhoneSyncApp() {
     val autoIntervalHours = remember { mutableStateOf(secureStore.get("sync_interval_hours")?.toLongOrNull() ?: 24L) }
     val workManager = remember { WorkManager.getInstance(context.applicationContext) }
 
+    fun runTask(task: suspend () -> Unit) {
+        if (busy.value) return
+        scope.launch {
+            busy.value = true
+            try { task() } catch (e: Exception) {
+                status.value = "Error: " + (e.message ?: "Request failed")
+                if (e is IOException) connected.value = false
+            } finally { busy.value = false }
+        }
+    }
+
     fun syncConstraints(): Constraints = Constraints.Builder()
         .setRequiredNetworkType(if (wifiOnly.value) NetworkType.UNMETERED else NetworkType.CONNECTED)
         .setRequiresCharging(chargingOnly.value)
@@ -349,17 +361,6 @@ private fun LydPhoneSyncApp() {
                 signedIn.value = false
                 status.value = "Saved session expired or server unavailable. Please connect and log in again."
             }
-        }
-    }
-
-    fun runTask(task: suspend () -> Unit) {
-        if (busy.value) return
-        scope.launch {
-            busy.value = true
-            try { task() } catch (e: Exception) {
-                status.value = "Error: " + (e.message ?: "Request failed")
-                if (e is IOException) connected.value = false
-            } finally { busy.value = false }
         }
     }
 
@@ -567,7 +568,7 @@ private fun LydPhoneSyncApp() {
                 if (signedIn.value) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("Your backups", style = MaterialTheme.typography.titleLarge)
-                        androidx.compose.material3.Box {
+                        Box {
                             OutlinedButton(onClick = { settingsExpanded.value = true }) { Text("Settings ⚙") }
                             DropdownMenu(expanded = settingsExpanded.value, onDismissRequest = { settingsExpanded.value = false }) {
                                 DropdownMenuItem(text = { Text("Log out") }, onClick = {
