@@ -1,22 +1,41 @@
 package com.lydphonesync
 
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+
+private data class SyncProfile(val id: String, val name: String)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -25,24 +44,184 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private fun apiRequest(baseUrl: String, path: String, method: String = "GET", body: JSONObject? = null, token: String? = null): String {
+    val connection = (URL(baseUrl.trimEnd('/') + path).openConnection() as HttpURLConnection).apply {
+        requestMethod = method
+        connectTimeout = 8000
+        readTimeout = 12000
+        setRequestProperty("Accept", "application/json")
+        if (body != null) {
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json")
+        }
+        if (token != null) setRequestProperty("Authorization", "Bearer $token")
+    }
+    try {
+        if (body != null) connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+        val code = connection.responseCode
+        val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+        val response = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+        if (code !in 200..299) {
+            val detail = try { JSONObject(response).optString("detail", "HTTP $code") } catch (_: Exception) { "HTTP $code" }
+            throw IOException(detail)
+        }
+        return response
+    } finally {
+        connection.disconnect()
+    }
+}
+
+private suspend fun request(base: String, path: String, method: String = "GET", body: JSONObject? = null, token: String? = null): String =
+    withContext(Dispatchers.IO) { apiRequest(base, path, method, body, token) }
+
 @Composable
 private fun LydPhoneSyncApp() {
-    val serverUrl = remember { mutableStateOf("https://") }
-    val profileName = remember { mutableStateOf("Pixel 10") }
-    val status = remember { mutableStateOf("Not configured") }
+    val scope = rememberCoroutineScope()
+    val serverUrl = remember { mutableStateOf("http://") }
+    val email = remember { mutableStateOf("") }
+    val password = remember { mutableStateOf("") }
+    val profileName = remember { mutableStateOf("Personal") }
+    val status = remember { mutableStateOf("Not connected") }
+    val busy = remember { mutableStateOf(false) }
+    val connected = remember { mutableStateOf(false) }
+    val signedIn = remember { mutableStateOf(false) }
+    val authMode = remember { mutableStateOf("login") }
+    val profiles = remember { mutableStateListOf<SyncProfile>() }
+    val selectedProfile = remember { mutableStateOf<String?>(null) }
+    val deviceToken = remember { mutableStateOf<String?>(null) }
+
+    fun runTask(task: suspend () -> Unit) {
+        if (busy.value) return
+        scope.launch {
+            busy.value = true
+            try { task() } catch (e: Exception) {
+                status.value = "Error: " + (e.message ?: "Request failed")
+                if (e is IOException) connected.value = false
+            } finally { busy.value = false }
+        }
+    }
+
+    fun normalizedUrl(): String {
+        val value = serverUrl.value.trim().trimEnd('/')
+        require(value.startsWith("http://") || value.startsWith("https://")) { "Enter a full server URL, including http:// or https://" }
+        require(value.substringAfter("://").isNotBlank() && !value.substringAfter("://").contains(" ")) { "Enter a valid server address" }
+        return value
+    }
+
     MaterialTheme {
         Surface(modifier = Modifier.fillMaxSize()) {
-            Column(modifier = Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Column(
+                modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
                 Text("Lyd Phone Sync", style = MaterialTheme.typography.headlineMedium)
-                Text("Private backups for your Android devices")
-                OutlinedTextField(value = serverUrl.value, onValueChange = { serverUrl.value = it }, label = { Text("Server URL") })
-                OutlinedTextField(value = profileName.value, onValueChange = { profileName.value = it }, label = { Text("Profile name") })
-                Button(onClick = { status.value = "Configuration saved locally in this session only" }) {
-                    Text("Save configuration")
+                Text("Connect this phone to your private backup server.")
+
+                OutlinedTextField(
+                    value = serverUrl.value,
+                    onValueChange = { serverUrl.value = it; connected.value = false; signedIn.value = false },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Server URL") },
+                    supportingText = { Text("LAN testing: http://192.168.1.20:8080") },
+                    singleLine = true
+                )
+                Button(
+                    enabled = !busy.value,
+                    onClick = {
+                        runTask {
+                            status.value = "Checking server…"
+                            connected.value = false
+                            signedIn.value = false
+                            val base = normalizedUrl()
+                            request(base, "/health")
+                            connected.value = true
+                            status.value = "Connected to server"
+                        }
+                    }
+                ) { Text(if (busy.value) "Please wait…" else "Test connection") }
+
+                Text(
+                    text = "Connection: " + if (connected.value) "Connected" else "Not connected",
+                    color = if (connected.value) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.titleSmall
+                )
+                if (serverUrl.value.trim().startsWith("http://")) {
+                    Text("HTTP is unencrypted. Use it only on a trusted LAN for testing; use HTTPS for remote connections.", style = MaterialTheme.typography.bodySmall)
                 }
-                Text("Status: ${status.value}")
-                Text("Planned first collectors: Contacts and installed-app inventory")
-                Text("Photos are excluded. SMS, call history and Seedvault are not enabled in this build.")
+
+                if (connected.value && !signedIn.value) {
+                    Text("Account", style = MaterialTheme.typography.titleLarge)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { authMode.value = "login" }) { Text("Log in") }
+                        OutlinedButton(onClick = { authMode.value = "register" }) { Text("Register") }
+                    }
+                    OutlinedTextField(value = email.value, onValueChange = { email.value = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Email") }, singleLine = true)
+                    OutlinedTextField(value = password.value, onValueChange = { password.value = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Password (12+ characters)") }, singleLine = true)
+                    Button(
+                        enabled = !busy.value && email.value.isNotBlank() && password.value.length >= 12,
+                        onClick = {
+                            runTask {
+                                val base = normalizedUrl()
+                                status.value = if (authMode.value == "register") "Creating account…" else "Signing in…"
+                                val endpoint = if (authMode.value == "register") "/api/v1/account/register" else "/api/v1/account/login"
+                                val auth = JSONObject().put("email", email.value.trim()).put("password", password.value)
+                                val account = JSONObject(request(base, endpoint, "POST", auth))
+                                val accountToken = account.getString("account_token")
+                                status.value = "Enrolling this phone…"
+                                val enroll = JSONObject()
+                                    .put("device_name", Build.MODEL.ifBlank { "Android phone" })
+                                    .put("model", Build.MODEL)
+                                    .put("android_version", Build.VERSION.RELEASE ?: "Unknown")
+                                val enrolled = JSONObject(request(base, "/api/v1/devices/enroll-account", "POST", enroll, accountToken))
+                                val token = enrolled.getString("device_token")
+                                deviceToken.value = token
+                                val list = JSONArray(request(base, "/api/v1/profiles", token = token))
+                                profiles.clear()
+                                for (i in 0 until list.length()) {
+                                    val item = list.getJSONObject(i)
+                                    profiles.add(SyncProfile(item.getString("id"), item.getString("name")))
+                                }
+                                signedIn.value = true
+                                status.value = "Signed in. Phone enrolled successfully."
+                            }
+                        }
+                    ) { Text(if (authMode.value == "register") "Create account" else "Log in and connect phone") }
+                }
+
+                if (signedIn.value) {
+                    Text("Sync profile for this phone", style = MaterialTheme.typography.titleLarge)
+                    if (profiles.isEmpty()) Text("No profiles yet. Create one below.")
+                    profiles.forEach { profile ->
+                        OutlinedButton(
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = { selectedProfile.value = profile.id; status.value = "Selected profile: " + profile.name }
+                        ) {
+                            Text((if (selectedProfile.value == profile.id) "✓ " else "") + profile.name)
+                        }
+                    }
+                    OutlinedTextField(value = profileName.value, onValueChange = { profileName.value = it }, modifier = Modifier.fillMaxWidth(), label = { Text("New profile name") }, singleLine = true)
+                    Button(
+                        enabled = !busy.value && profileName.value.isNotBlank(),
+                        onClick = {
+                            runTask {
+                                val created = JSONObject(request(
+                                    normalizedUrl(), "/api/v1/profiles", "POST",
+                                    JSONObject().put("name", profileName.value.trim()), deviceToken.value
+                                ))
+                                val profile = SyncProfile(created.getString("id"), created.getString("name"))
+                                profiles.add(0, profile)
+                                selectedProfile.value = profile.id
+                                status.value = "Created and selected profile: " + profile.name
+                            }
+                        }
+                    ) { Text("Create profile") }
+                    if (selectedProfile.value != null) {
+                        Text("Selected profile: " + (profiles.firstOrNull { it.id == selectedProfile.value }?.name ?: "Unknown"))
+                    }
+                    Text("This build connects accounts and profiles. Backup collectors and automatic sync are not enabled yet.", style = MaterialTheme.typography.bodySmall)
+                }
+
+                Text("Status: " + status.value, style = MaterialTheme.typography.bodyMedium)
             }
         }
     }
