@@ -10,7 +10,6 @@ from .models import Backup, Device, Profile
 from .schemas import BackupResponse, EnrollRequest, EnrollResponse, ProfileCreate, ProfileResponse
 from .security import constant_time_equal, new_device_token, require_device, token_hash
 from .settings import settings
-Path(settings.backup_root).mkdir(parents=True, exist_ok=True)
 app = FastAPI(title="Lyd Phone Sync API", version="0.1.0")
 
 @app.get("/health")
