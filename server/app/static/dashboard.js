@@ -4,6 +4,7 @@ let token = sessionStorage.getItem("lyd_dashboard_token");
 let email = sessionStorage.getItem("lyd_dashboard_email") || "";
 let recoveredKey = null;
 let currentContacts = [];
+let currentCalendarEvents = [];
 
 function show(id, visible) { $(id).classList.toggle("hidden", !visible); }
 function setError(id, message) { $(id).textContent = message || ""; }
@@ -67,7 +68,7 @@ async function logout(revoke = true) {
       });
     } catch (_) {}
   }
-  token = null; email = ""; recoveredKey = null; currentContacts = [];
+  token = null; email = ""; recoveredKey = null; currentContacts = []; currentCalendarEvents = [];
   sessionStorage.removeItem("lyd_dashboard_token");
   sessionStorage.removeItem("lyd_dashboard_email");
   $("recovery-code").value = ""; $("recovery-bundle").value = "";
@@ -119,8 +120,9 @@ async function loadProfiles() {
         download.type = "button";
         download.addEventListener("click", () => downloadBackup(profile, backup));
         actions.append(download);
-        if (backup.category === "contacts" || backup.category === "app-inventory") {
-          const decrypt = element("button", "", backup.category === "contacts" ? "View contacts" : "View installed apps");
+        if (["contacts", "app-inventory", "calendar"].includes(backup.category)) {
+          const decrypt = element("button", "", backup.category === "contacts" ? "View contacts" :
+            backup.category === "app-inventory" ? "View installed apps" : "Preview calendar");
           decrypt.type = "button";
           decrypt.addEventListener("click", () => decryptBackup(profile, backup));
           actions.append(decrypt);
@@ -185,7 +187,7 @@ async function decryptBackup(profile, backup) {
     if (bytes.length < 32 || String.fromCharCode(...bytes.slice(0, 4)) !== "LYD1") throw new Error("Unknown or truncated encrypted backup format");
     const nonce = bytes.slice(4, 16), ciphertext = bytes.slice(16);
     const category = backup.category;
-    if (category !== "contacts" && category !== "app-inventory") throw new Error("This dashboard cannot display that backup category yet.");
+    if (!["contacts", "app-inventory", "calendar"].includes(category)) throw new Error("This dashboard cannot display that backup category yet.");
     const decryptWithVersion = (version) => crypto.subtle.decrypt(
       { name: "AES-GCM", iv: nonce, additionalData: new TextEncoder().encode("lyd-phone-sync|payload|v1|"+category+"|"+version), tagLength: 128 },
       recoveredKey, ciphertext
@@ -205,9 +207,13 @@ async function decryptBackup(profile, backup) {
       if (!Array.isArray(data.contacts)) throw new Error("Unsupported contacts backup data");
       currentContacts = data.contacts;
       renderContacts(profile, backup, currentContacts);
-    } else {
+    } else if (category === "app-inventory") {
       if (!Array.isArray(data.apps)) throw new Error("Unsupported installed-app backup data");
       renderApps(profile, backup, data.apps);
+    } else {
+      if (!Array.isArray(data.calendars) || !Array.isArray(data.events)) throw new Error("Unsupported calendar backup data");
+      currentCalendarEvents = data.events;
+      renderCalendar(profile, backup, data.calendars, currentCalendarEvents);
     }
     $("recovery-code").value = "";
   } catch (error) {
@@ -216,6 +222,7 @@ async function decryptBackup(profile, backup) {
   }
 }
 function renderApps(profile, backup, apps) {
+  show("calendar-filter-wrap", false);
   $("decrypted-title").textContent = profile.name + " · Installed apps (" + apps.length + ")";
   const list = $("contacts-list"); list.replaceChildren();
   if (!apps.length) list.append(element("p", "muted", "No launcher-visible apps in this backup."));
@@ -230,7 +237,61 @@ function renderApps(profile, backup, apps) {
   show("decrypted-panel", true);
   $("decrypted-panel").scrollIntoView({ behavior: "smooth", block: "start" });
 }
+function calendarDate(value, timezone, allDay) {
+  const milliseconds = Number(value);
+  if (!Number.isFinite(milliseconds) || milliseconds <= 0) return "Date not set";
+  const date = new Date(milliseconds);
+  const options = allDay
+    ? { dateStyle: "medium", timeZone: timezone || undefined }
+    : { dateStyle: "medium", timeStyle: "short", timeZone: timezone || undefined };
+  try { return new Intl.DateTimeFormat(undefined, options).format(date); }
+  catch (_) { return date.toLocaleString(); }
+}
+function renderCalendar(profile, backup, calendars, events) {
+  const names = new Map(calendars.map(calendar => [String(calendar.local_id), calendar.name || "Calendar"]));
+  $("decrypted-title").textContent = profile.name + " · Calendar (" + events.length + " events)";
+  const list = $("contacts-list"); list.replaceChildren();
+  const filter = $("calendar-filter");
+  filter.value = "";
+  show("calendar-filter-wrap", true);
+  const render = (query) => {
+    list.replaceChildren();
+    const needle = query.trim().toLocaleLowerCase();
+    list.append(element("p", "fine", calendars.length
+      ? "Calendars: " + calendars.map(calendar => calendar.name || "Calendar").join(", ")
+      : "No calendars listed in this backup."));
+    const matches = events.filter(event => {
+      const searchable = [event.title, event.description, event.location, event.rrule,
+        names.get(String(event.calendar_local_id))].filter(Boolean).join(" ").toLocaleLowerCase();
+      return searchable.includes(needle);
+    });
+    list.append(element("p", "fine", "Showing " + matches.length + " of " + events.length + " events"));
+    if (!matches.length) {
+      list.append(element("p", "muted", events.length ? "No events match this search." : "No events in this calendar backup."));
+      return;
+    }
+    for (const event of matches) {
+      const item = element("article", "contact calendar-event");
+      item.append(element("strong", "", event.title || "(Untitled event)"));
+      item.append(element("p", "fine", names.get(String(event.calendar_local_id)) || "Unknown calendar"));
+      const start = calendarDate(event.dtstart, event.timezone, event.all_day === true);
+      const end = calendarDate(event.dtend, event.timezone, event.all_day === true);
+      item.append(element("p", "fine", event.all_day ? "All day · " + start : start + (end !== "Date not set" ? " – " + end : "")));
+      if (event.location) item.append(element("p", "fine", "Location: " + event.location));
+      if (event.description) item.append(element("p", "fine", event.description));
+      if (event.rrule) item.append(element("p", "fine", "Repeats: " + event.rrule));
+      if (event.rdate) item.append(element("p", "fine", "Additional dates: " + event.rdate));
+      if (event.exdate) item.append(element("p", "fine", "Excluded dates: " + event.exdate));
+      list.append(item);
+    }
+  };
+  filter.oninput = () => render(filter.value);
+  render("");
+  show("decrypted-panel", true);
+  $("decrypted-panel").scrollIntoView({ behavior: "smooth", block: "start" });
+}
 function renderContacts(profile, backup, contacts) {
+  show("calendar-filter-wrap", false);
   $("decrypted-title").textContent = profile.name + " · Contacts (" + contacts.length + ")";
   const list = $("contacts-list"); list.replaceChildren();
   if (!contacts.length) list.append(element("p", "muted", "No contacts in this backup."));
@@ -247,8 +308,8 @@ $("login-form").addEventListener("submit", login);
 $("logout").addEventListener("click", () => { logout(true); });
 $("refresh").addEventListener("click", loadProfiles);
 $("clear-decrypted").addEventListener("click", () => {
-  recoveredKey = null; currentContacts = [];
-  $("contacts-list").replaceChildren(); show("decrypted-panel", false);
+  recoveredKey = null; currentContacts = []; currentCalendarEvents = [];
+  $("contacts-list").replaceChildren(); show("calendar-filter-wrap", false); show("decrypted-panel", false);
 });
-window.addEventListener("pagehide", () => { recoveredKey = null; currentContacts = []; });
+window.addEventListener("pagehide", () => { recoveredKey = null; currentContacts = []; currentCalendarEvents = []; });
 if (token) enterDashboard().catch(() => logout(false));
