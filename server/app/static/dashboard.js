@@ -257,6 +257,9 @@ function renderCalendar(profile, backup, calendars, events) {
   const render = (query) => {
     list.replaceChildren();
     const needle = query.trim().toLocaleLowerCase();
+    list.append(element("p", "fine", calendars.length
+      ? "Calendars: " + calendars.map(calendar => calendar.name || "Calendar").join(", ")
+      : "No calendars listed in this backup."));
     const matches = events.filter(event => {
       const searchable = [event.title, event.description, event.location, event.rrule,
         names.get(String(event.calendar_local_id))].filter(Boolean).join(" ").toLocaleLowerCase();
