@@ -34,7 +34,7 @@
       </div>
       <section class="panel">
         <h2>Decrypt a backup on this device</h2>
-        <p>Choose the recovery bundle and recovery code you saved when creating the recovery kit. They are used only in this browser to decrypt Contacts or installed-app inventory backups. They are never sent to the server.</p>
+        <p>Choose the recovery bundle and recovery code you saved when creating the recovery kit. They are used only in this browser to decrypt Contacts, installed-app inventory, or Calendar backups. They are never sent to the server.</p>
         <div class="recovery-grid">
           <label>Recovery bundle<textarea id="recovery-bundle" rows="3" spellcheck="false" autocomplete="off" placeholder="lyd-recovery-v1.…"></textarea></label>
           <label>Recovery code<input id="recovery-code" type="password" autocomplete="off" spellcheck="false"></label>
@@ -46,6 +46,7 @@
       <section id="decrypted-panel" class="panel hidden">
         <div class="welcome"><h2 id="decrypted-title">Decrypted backup</h2><button id="clear-decrypted" class="quiet" type="button">Clear decrypted data</button></div>
         <p class="fine">Decrypted locally in this browser. Closing or refreshing this page clears the displayed data.</p>
+        <div id="calendar-filter-wrap" class="calendar-filter-wrap hidden"><label for="calendar-filter">Search calendar events<input id="calendar-filter" type="search" autocomplete="off" placeholder="Search title, location, description or recurrence"></label></div>
         <div id="contacts-list"></div>
       </section>
     </section>
