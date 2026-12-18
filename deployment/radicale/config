@@ -5,7 +5,7 @@ max_content_length = 10485760
 [auth]
 type = htpasswd
 htpasswd_filename = /etc/radicale/users
-htpasswd_encryption = bcrypt
+htpasswd_encryption = autodetect
 delay = 1
 
 [rights]
