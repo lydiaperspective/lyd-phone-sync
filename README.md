@@ -50,6 +50,11 @@ The server stores encrypted payload bytes and never receives the client encrypti
 
 This is an initial development scaffold, not a security-audited production backup system.
 
+## CalDAV interoperability (optional)
+
+Lyd can run a separate Radicale CalDAV service for compatible calendar apps. This is intentionally independent of the encrypted Android `calendar` backup: CalDAV servers must read calendar objects, so this separate store is **not end-to-end encrypted**. The service is disabled by default and binds only to host loopback on port 5232. Create a dedicated bcrypt-hashed CalDAV credential file before enabling it, then expose it only through a trusted HTTPS reverse proxy or Tailscale Serve. Never reuse the Lyd account password. See [docs/CALDAV.md](docs/CALDAV.md) for setup, credentials, access controls and limitations. There is currently no automatic bridge between CalDAV collections and encrypted Lyd snapshots.
+
+
 ## Android development builds and Obtainium
 
 GitHub Actions runs Android unit tests and builds a debug APK for pull requests and Android source changes. On pushes to `main` (and manual workflow runs from `main`), it also builds a **signed release APK** using the dedicated development signing key and publishes it to one rolling GitHub prerelease:

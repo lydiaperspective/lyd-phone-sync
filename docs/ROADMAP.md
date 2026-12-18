@@ -21,6 +21,11 @@
 - [x] User-visible sync progress and result feedback
 - [x] Follow Android system light/dark theme
 
+
+- [x] Add an optional, isolated Radicale CalDAV service with separate storage, htpasswd credentials, owner-only access and loopback-only binding
+- [ ] Integrate CalDAV credential provisioning/revocation with Lyd account settings
+- [ ] Add an explicit, user-controlled bridge/import/export between CalDAV collections and encrypted Lyd calendar snapshots, with conflict and recovery handling
+
 ## Milestone 2 — web dashboard
 - [x] Account login using registered credentials and account-scoped authorization (separate from device tokens)
 - [x] Device/profile overview, storage usage and backup history

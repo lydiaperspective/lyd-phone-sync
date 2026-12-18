@@ -24,4 +24,7 @@
 - Losing both the device-held key and the recovery code/bundle means losing access to the backup. Test recovery on a second installation before relying on backups.
 - Restrict database and volume access. Back up PostgreSQL and encrypted-object storage together.
 - The Compose file uses persistent named volumes for PostgreSQL and backup objects. `podman compose down` preserves them; `podman compose down -v` deletes them.
+
+- The optional CalDAV interoperability service is a separate Radicale process with its own storage volume and htpasswd credentials. It is disabled by default and binds to `127.0.0.1` only. Expose it to clients only through a trusted HTTPS reverse proxy or Tailscale Serve; do not publish its port on a public or LAN interface. Use a unique CalDAV password, not the Lyd account password. CalDAV objects are readable by the service and are not end-to-end encrypted; they are not automatically copied into encrypted Lyd backups. Protect and back up the separate `radicale_data` volume as plaintext personal data. See [CALDAV.md](CALDAV.md).
+
 - This scaffold has not undergone a security audit and is not yet a finished production backup system.

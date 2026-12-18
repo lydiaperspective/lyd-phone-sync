@@ -17,4 +17,9 @@ Contacts, launcher-visible app inventory and Android calendar event definitions 
 
 CalDAV interoperability is a separate opt-in mode, not a transport for the encrypted Lyd snapshot. Standard CalDAV clients need server-readable iCalendar resources, so the interoperability service must use separate storage and credentials, be clearly marked as not end-to-end encrypted, and never silently mirror plaintext calendar data into the encrypted backup store. The first encrypted-calendar milestone does not yet provide CalDAV endpoints, calendar restore, conflict resolution, or browser-side calendar decryption.
 
+
+## CalDAV interoperability service
+
+The optional Radicale service is a separate process, collection volume and credential store. It is disabled unless the Compose `caldav` profile is selected and binds to host loopback only. It uses htpasswd authentication with bcrypt-hashed credentials and Radicale's `owner_only` rights backend. Its calendar objects are server-readable and therefore are not end-to-end encrypted. It never reads or writes the API's `backup_data` volume and there is no automatic bridge to encrypted Android calendar snapshots. See [CALDAV.md](CALDAV.md) for deployment details.
+
 SMS and call logs are not enabled pending Android role/permission and F-Droid policy review. Seedvault requires platform/ROM integration; ordinary app access is not assumed. Photos are out of scope because Immich handles them.
