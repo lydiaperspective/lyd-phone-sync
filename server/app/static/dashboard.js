@@ -222,6 +222,7 @@ async function decryptBackup(profile, backup) {
   }
 }
 function renderApps(profile, backup, apps) {
+  show("calendar-filter-wrap", false);
   $("decrypted-title").textContent = profile.name + " · Installed apps (" + apps.length + ")";
   const list = $("contacts-list"); list.replaceChildren();
   if (!apps.length) list.append(element("p", "muted", "No launcher-visible apps in this backup."));
@@ -287,6 +288,7 @@ function renderCalendar(profile, backup, calendars, events) {
   $("decrypted-panel").scrollIntoView({ behavior: "smooth", block: "start" });
 }
 function renderContacts(profile, backup, contacts) {
+  show("calendar-filter-wrap", false);
   $("decrypted-title").textContent = profile.name + " · Contacts (" + contacts.length + ")";
   const list = $("contacts-list"); list.replaceChildren();
   if (!contacts.length) list.append(element("p", "muted", "No contacts in this backup."));
@@ -304,7 +306,7 @@ $("logout").addEventListener("click", () => { logout(true); });
 $("refresh").addEventListener("click", loadProfiles);
 $("clear-decrypted").addEventListener("click", () => {
   recoveredKey = null; currentContacts = []; currentCalendarEvents = [];
-  $("contacts-list").replaceChildren(); show("decrypted-panel", false);
+  $("contacts-list").replaceChildren(); show("calendar-filter-wrap", false); show("decrypted-panel", false);
 });
 window.addEventListener("pagehide", () => { recoveredKey = null; currentContacts = []; currentCalendarEvents = []; });
 if (token) enterDashboard().catch(() => logout(false));
