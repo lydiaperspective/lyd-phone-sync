@@ -1,4 +1,6 @@
 .env
+deployment/radicale/users
+
 *.keystore
 *.jks
 local.properties
