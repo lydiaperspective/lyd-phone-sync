@@ -1,0 +1,38 @@
+name: Deployment configuration
+
+on:
+  pull_request:
+    paths:
+      - "deployment/**"
+      - "docs/CALDAV.md"
+      - ".github/workflows/deployment-ci.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "deployment/**"
+      - "docs/CALDAV.md"
+      - ".github/workflows/deployment-ci.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  compose-config:
+    name: Validate Compose configuration
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Validate default stack
+        env:
+          POSTGRES_PASSWORD: test-only-password
+          DATABASE_URL: postgresql+psycopg://lyd_phone_sync:test-only-password@db:5432/lyd_phone_sync
+          ENROLLMENT_TOKEN: test-only-enrollment-token
+        run: docker compose -f deployment/compose.yaml config --quiet
+      - name: Validate optional CalDAV stack
+        env:
+          POSTGRES_PASSWORD: test-only-password
+          DATABASE_URL: postgresql+psycopg://lyd_phone_sync:test-only-password@db:5432/lyd_phone_sync
+          ENROLLMENT_TOKEN: test-only-enrollment-token
+        run: docker compose --profile caldav -f deployment/compose.yaml config --quiet
